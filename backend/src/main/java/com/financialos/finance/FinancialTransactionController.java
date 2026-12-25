@@ -82,6 +82,14 @@ public class FinancialTransactionController {
         return TransactionResponse.from(transaction, core.postings(householdId, transactionId));
     }
 
+    @PatchMapping("/{transactionId}/amount")
+    public TransactionResponse changeAmount(@PathVariable UUID householdId, @PathVariable UUID transactionId,
+            @AuthenticationPrincipal UserDetails principal, @Valid @RequestBody AmountChangeRequest request) {
+        User actor = access.requireMember(householdId, principal.getUsername(), true);
+        FinancialTransaction transaction = core.changeAmount(householdId, transactionId, request.amount(), actor);
+        return TransactionResponse.from(transaction, core.postings(householdId, transactionId));
+    }
+
     @GetMapping("/{transactionId}/audit")
     public List<AuditResponse> audit(@PathVariable UUID householdId, @PathVariable UUID transactionId,
             @AuthenticationPrincipal UserDetails principal) {
@@ -109,6 +117,7 @@ public class FinancialTransactionController {
     public record PostingRequest(@NotNull UUID accountId, @NotNull @Digits(integer = 15, fraction = 4) BigDecimal balanceDelta) {}
     public record CategoryChangeRequest(UUID categoryId) {}
     public record MerchantChangeRequest(UUID merchantId) {}
+    public record AmountChangeRequest(@NotNull @DecimalMin("0.0001") @Digits(integer = 15, fraction = 4) BigDecimal amount) {}
     public record ExpenseSummary(BigDecimal netPostedExpenses) {}
     public record PostingResponse(UUID accountId, BigDecimal balanceDelta) {
         static PostingResponse from(TransactionPosting posting) {
@@ -116,7 +125,8 @@ public class FinancialTransactionController {
         }
     }
     public record TransactionResponse(UUID id, UUID accountId, LocalDate transactionDate, LocalDate processedDate,
-            String descriptionOriginal, String descriptionNormalized, UUID merchantId, BigDecimal amount, String currency,
+            String descriptionOriginal, String descriptionNormalized, UUID merchantId, BigDecimal amount,
+            BigDecimal originalAmount, String currency,
             TransactionType type, TransactionStatus status, UUID categoryId, TransactionSource source,
             String externalId, String externalIdNamespace, UUID reversalOfTransactionId,
             List<PostingResponse> postings) {
@@ -124,7 +134,7 @@ public class FinancialTransactionController {
             return new TransactionResponse(transaction.getId(), transaction.getAccount().getId(),
                     transaction.getTransactionDate(), transaction.getProcessedDate(), transaction.getDescriptionOriginal(),
                     transaction.getDescriptionNormalized(), transaction.getMerchant() == null ? null : transaction.getMerchant().getId(),
-                    transaction.getAmount(), transaction.getCurrency(), transaction.getType(), transaction.getStatus(),
+                    transaction.getAmount(), transaction.getOriginalAmount(), transaction.getCurrency(), transaction.getType(), transaction.getStatus(),
                     transaction.getCategory() == null ? null : transaction.getCategory().getId(), transaction.getSource(),
                     transaction.getExternalId(), transaction.getExternalIdNamespace(),
                     transaction.getReversalOf() == null ? null : transaction.getReversalOf().getId(),

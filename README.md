@@ -16,6 +16,8 @@ docker compose up --build
 
 A API ficará em `http://localhost:18080`; o endpoint de saúde fica em `http://localhost:18080/actuator/health`. O banco usa o volume local `financial_os_pg` e publica a porta local 55432. Cadastro, login e logout ficam em `/api/auth/register`, `/api/auth/login` e `/api/auth/logout`; operações mutáveis exigem token CSRF de `/api/auth/csrf` no header `X-CSRF-TOKEN`.
 
+Financial Core está disponível em `/api/households/{householdId}/accounts`, `/categories`, `/merchants` e `/transactions`. Transações permitem criar postings multi-conta; resumo de despesa líquida fica em `/transactions/summary`. Alterações manuais de categoria, merchant e valor têm histórico em `/transactions/{transactionId}/audit`.
+
 Para executar testes automatizados sem instalar Java no host, use `docker compose --profile test run --rm api-tests`. O perfil inicia um PostgreSQL isolado na porta local 55433 e guarda o cache Maven em volume separado.
 
 ## Documentação

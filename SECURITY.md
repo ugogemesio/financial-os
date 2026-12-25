@@ -10,6 +10,8 @@ Minimização de dados, isolamento por household, menor privilégio, consentimen
 - Senhas são codificadas com BCrypt (cost 12); não há recuperação por e-mail nesta fase local.
 - Verificar associação e papel do usuário no servidor em cada caso de uso.
 - Consultas financeiras sempre limitadas ao household autorizado; testes automatizados devem tentar acesso cruzado.
+- Financial Core usa `household_id` em tabelas de domínio e chaves estrangeiras compostas para impedir associação entre household e conta/categoria/merchant de outro escopo.
+- Descrição original e valor original da transação não são alterados por correções. Categoria, merchant e valor efetivo editados manualmente geram auditoria com usuário e instante; auditoria guarda só identificadores e valores necessários.
 - HTTPS/TLS em trânsito, criptografia de disco/backups e gestão/rotação de chaves em produção.
 - Senhas com algoritmo apropriado (Argon2id ou BCrypt), política de sessão, proteção contra força bruta e recuperação segura.
 - Validação de entrada, limites de tamanho, rate limit em endpoints sensíveis e CORS restrito.

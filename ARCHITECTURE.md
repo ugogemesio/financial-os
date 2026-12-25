@@ -10,7 +10,7 @@ Monólito modular em Java 21, Spring Boot, Maven e PostgreSQL. O domínio não c
 flowchart LR
   UI[React web] --> API[API / Security]
   API --> IAM[Identity & Household]
-  API --> Finance[Ledger & Accounts]
+  API --> Finance[Financial Core]
   Finance --> Import[Import / Provider ports]
   Import --> Adapters[OFX / CSV / Pluggy / Belvo]
   Finance --> Intelligence[Recurring Intelligence]
@@ -36,6 +36,8 @@ Usuários podem pertencer a households via membership. Registros financeiros tê
 Porta `FinancialDataProvider` para conexão, contas, transações, saldo e desconexão. Importadores OFX/CSV e sandbox vêm antes de conectores de produção. Normalização preserva payload/descrição de origem com minimização, referência externa e chave idempotente. Adaptadores Open Finance ficam em infraestrutura e traduzem para os comandos internos.
 
 O modo inicial é inteiramente local: API e PostgreSQL no computador do usuário, sem serviços pagos obrigatórios. O conector de produção fica condicionado à validação de acesso Open Finance real sem cobrança e dos requisitos para atuar como instituição receptora. Sandbox não representa conexão de produção.
+
+O Financial Core separa o evento `FinancialTransaction` dos seus `TransactionPosting`. Assim, transferência e liquidação de cartão registram efeitos nas contas sem serem classificadas como despesa/receita. A soma de saldo calculado considera apenas postings de transações `POSTED`; saldo informado pelo banco será uma observação em snapshot, nunca um ajuste automático no ledger.
 
 ## Persistência e valores
 
