@@ -223,17 +223,18 @@ public class CsvImportService {
                 duplicates++;
                 continue;
             }
-            FinancialTransaction existingExternal = record.getExternalId() == null ? null
-                    : transactions.findFirstByHouseholdIdAndAccountIdAndExternalIdNamespaceAndExternalId(
-                            householdId, batch.getAccount().getId(), CSV_EXTERNAL_NAMESPACE, record.getExternalId()).orElse(null);
+            List<FinancialTransaction> externalCandidates = record.getExternalId() == null ? List.of()
+                    : transactions.findAllByHouseholdIdAndAccountIdAndExternalId(
+                            householdId, batch.getAccount().getId(), record.getExternalId());
+            FinancialTransaction existingExternal = externalCandidates.stream().filter(item -> matches(record, item)).findFirst().orElse(null);
             if (existingExternal != null) {
-                if (matches(record, existingExternal)) {
                     record.markDuplicate(existingExternal);
                     duplicates++;
-                } else {
-                    record.markInvalid("EXTERNAL_ID_CONFLICT", "External id already exists with different transaction data");
-                    invalid++;
-                }
+                continue;
+            }
+            if (!externalCandidates.isEmpty()) {
+                record.markInvalid("EXTERNAL_ID_CONFLICT", "External id already exists with different transaction data");
+                invalid++;
                 continue;
             }
             if (record.getStatus() == ImportRecordStatus.READY) {
@@ -332,14 +333,14 @@ public class CsvImportService {
             }
         }
         if (parsed.externalId() != null) {
-            FinancialTransaction sameExternalId = transactions
-                    .findFirstByHouseholdIdAndAccountIdAndExternalIdNamespaceAndExternalId(
-                            householdId, account.getId(), CSV_EXTERNAL_NAMESPACE, parsed.externalId()).orElse(null);
+            List<FinancialTransaction> externalCandidates = transactions
+                    .findAllByHouseholdIdAndAccountIdAndExternalId(householdId, account.getId(), parsed.externalId());
+            FinancialTransaction sameExternalId = externalCandidates.stream().filter(item -> matches(parsed, item)).findFirst().orElse(null);
             if (sameExternalId != null) {
-                if (matches(parsed, sameExternalId)) {
-                    return record(household, batch, rowNumber, raw, parsed, ImportRecordStatus.DUPLICATE,
-                            sameExternalId, "EXTERNAL_ID_EXISTS", "External transaction id already exists for this account");
-                }
+                return record(household, batch, rowNumber, raw, parsed, ImportRecordStatus.DUPLICATE,
+                        sameExternalId, "EXTERNAL_ID_EXISTS", "External transaction id already exists for this account");
+            }
+            if (!externalCandidates.isEmpty()) {
                 return record(household, batch, rowNumber, raw, parsed, ImportRecordStatus.INVALID,
                         null, "EXTERNAL_ID_CONFLICT", "External id already exists with different transaction data");
             }

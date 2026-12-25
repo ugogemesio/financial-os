@@ -13,6 +13,10 @@ public interface FinancialTransactionRepository extends JpaRepository<FinancialT
             UUID householdId, UUID accountId, String externalIdNamespace, String externalId);
     Optional<FinancialTransaction> findFirstByHouseholdIdAndAccountIdAndExternalIdNamespaceAndExternalId(
             UUID householdId, UUID accountId, String externalIdNamespace, String externalId);
+    Optional<FinancialTransaction> findFirstByHouseholdIdAndAccountIdAndExternalId(
+            UUID householdId, UUID accountId, String externalId);
+    List<FinancialTransaction> findAllByHouseholdIdAndAccountIdAndExternalId(
+            UUID householdId, UUID accountId, String externalId);
     List<FinancialTransaction> findAllByHouseholdIdAndAccountIdAndTransactionDateAndAmountAndCurrencyAndType(
             UUID householdId, UUID accountId, java.time.LocalDate transactionDate, java.math.BigDecimal amount,
             String currency, TransactionType type);

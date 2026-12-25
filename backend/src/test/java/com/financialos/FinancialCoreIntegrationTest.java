@@ -27,6 +27,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -47,9 +48,13 @@ class FinancialCoreIntegrationTest {
     @Autowired ImportRecordRepository importRecords;
     @Autowired ImportBatchRepository importBatches;
     @Autowired ImportProfileRepository importProfiles;
+    @Autowired JdbcTemplate jdbc;
 
     @BeforeEach
     void clearDatabase() {
+        jdbc.update("delete from financial_transfer_match"); jdbc.update("delete from financial_reconciliation_item");
+        jdbc.update("delete from credit_card_statement_payment"); jdbc.update("delete from credit_card_statement_purchase");
+        jdbc.update("delete from credit_card_statement"); jdbc.update("delete from financial_snapshot");
         importRecords.deleteAll();
         importBatches.deleteAll();
         importProfiles.deleteAll();

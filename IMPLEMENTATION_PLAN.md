@@ -36,10 +36,11 @@
 
 ## Sprint 3 — OFX, reconciliação e cartão
 
-- Importação OFX e pareamento de transferências entre registros das contas próprias.
-- `FinancialSnapshot` para saldo informado; calcular divergência em uma data sem modificar transações ou somar de novo movimentos já importados.
-- Preparar `CreditCardStatement` com fechamento, vencimento, saldo devedor e pagamentos parciais, sem replicar despesas das compras.
-- Testar repetição de períodos/arquivos, saldo inicial versus calculado versus informado, divergência, estornos e pagamentos parciais.
+- Importação local de OFX SGML 1.x/XML 2.x com preview, registro bruto, FITID, duplicidade cruzada e confirmação explícita em `POST /api/households/{householdId}/imports/ofx/preview` e `POST .../{batchId}/confirm`.
+- Snapshot manual em `POST /api/households/{householdId}/accounts/{accountId}/snapshots`; histórico por `GET` e conciliação por `GET .../{snapshotId}/reconciliation`. O saldo calculado usa saldo inicial e postings `POSTED` com data até a observação; divergências não corrigem o ledger.
+- Ciclo de cartão em `/api/households/{householdId}/card-statements`: criar fatura, associar compra no período e registrar pagamentos parciais/totais com transações `CARD_BILL_PAYMENT` do Financial Core.
+- Pareamento de contas próprias em `/api/households/{householdId}/transfer-matches`: heurística sugere, usuário confirma/rejeita; confirmação cria transferência interna e audita status das duas transações originais.
+- Migração Flyway aditiva V8; testes de integração da Sprint 3 e regressão da suíte anterior executados com `docker compose --profile test run --rm api-tests`.
 
 ## Critério de avanço
 
