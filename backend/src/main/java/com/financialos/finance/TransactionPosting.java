@@ -48,4 +48,5 @@ public class TransactionPosting {
     public FinancialTransaction getTransaction() { return transaction; }
     public FinancialAccount getAccount() { return account; }
     public BigDecimal getBalanceDelta() { return balanceDelta; }
+    public void changeBalanceDelta(BigDecimal balanceDelta) { this.balanceDelta = balanceDelta; }
 }

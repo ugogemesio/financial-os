@@ -1,7 +1,7 @@
 package com.financialos.finance;
 
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -36,6 +36,13 @@ public class FinancialAccountController {
         return core.accounts(householdId).stream().map(this::response).toList();
     }
 
+    @GetMapping("/{accountId}")
+    public AccountResponse get(@PathVariable UUID householdId, @PathVariable UUID accountId,
+            @AuthenticationPrincipal UserDetails principal) {
+        access.requireMember(householdId, principal.getUsername(), false);
+        return response(core.accountForHousehold(householdId, accountId));
+    }
+
     @PostMapping
     public AccountResponse create(@PathVariable UUID householdId, @AuthenticationPrincipal UserDetails principal,
             @Valid @RequestBody AccountRequest request) {
@@ -54,7 +61,7 @@ public class FinancialAccountController {
     public record AccountRequest(@NotNull FinancialAccountType type, @Size(max = 160) String institutionName,
             @Size(max = 100) String institutionCode, @NotBlank @Size(max = 120) String customName,
             @NotBlank @Pattern(regexp = "[A-Za-z]{3}") String currency,
-            @NotNull @DecimalMin("-999999999999999") BigDecimal openingBalance, LocalDate openedOn) {}
+            @NotNull @Digits(integer = 15, fraction = 4) BigDecimal openingBalance, LocalDate openedOn) {}
 
     public record AccountResponse(UUID id, FinancialAccountType type, String institutionName, String institutionCode,
             String customName, String currency, BigDecimal openingBalance, BigDecimal calculatedBalance,

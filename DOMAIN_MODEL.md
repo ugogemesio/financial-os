@@ -1,42 +1,59 @@
-# Modelo inicial de domínio
+# Financial Core — modelo de domínio
 
-## Entidades e relações
+## Modelo implementado na Sprint 1
 
 ```mermaid
 erDiagram
- USER ||--o{ HOUSEHOLD_MEMBER : joins
- HOUSEHOLD ||--o{ HOUSEHOLD_MEMBER : includes
- HOUSEHOLD ||--o{ BANK_CONNECTION : owns
- HOUSEHOLD ||--o{ ACCOUNT : owns
- BANK_CONNECTION ||--o{ ACCOUNT : provides
- ACCOUNT ||--o{ TRANSACTION : records
- HOUSEHOLD ||--o{ CATEGORY : defines
- HOUSEHOLD ||--o{ MERCHANT : recognizes
- CATEGORY ||--o{ TRANSACTION : classifies
- MERCHANT ||--o{ TRANSACTION : identifies
- HOUSEHOLD ||--o{ RECURRING_SERIES : detects
- RECURRING_SERIES ||--o{ RECURRING_OCCURRENCE : predicts
- HOUSEHOLD ||--o{ INSTALLMENT_PLAN : tracks
- HOUSEHOLD ||--o{ BUDGET : plans
- HOUSEHOLD ||--o{ FINANCIAL_SNAPSHOT : captures
- USER ||--o{ AUDIT_LOG : acts
+  HOUSEHOLD ||--o{ FINANCIAL_ACCOUNT : owns
+  HOUSEHOLD ||--o{ TRANSACTION_CATEGORY : defines
+  HOUSEHOLD ||--o{ MERCHANT : recognizes
+  HOUSEHOLD ||--o{ FINANCIAL_TRANSACTION : scopes
+  FINANCIAL_ACCOUNT ||--o{ FINANCIAL_TRANSACTION : source_account
+  FINANCIAL_TRANSACTION ||--|{ TRANSACTION_POSTING : changes_balance
+  FINANCIAL_ACCOUNT ||--o{ TRANSACTION_POSTING : receives_posting
+  TRANSACTION_CATEGORY o|--o{ FINANCIAL_TRANSACTION : classifies
+  MERCHANT o|--o{ FINANCIAL_TRANSACTION : identifies
+  FINANCIAL_TRANSACTION o|--o| FINANCIAL_TRANSACTION : reversal_of
+  FINANCIAL_TRANSACTION ||--o{ TRANSACTION_CHANGE_AUDIT : audited_changes
+  HOUSEHOLD ||--o{ TRANSACTION_CHANGE_AUDIT : scopes
 ```
 
-## Tabelas iniciais (fase 1)
+`financial_transaction` é o evento econômico. `transaction_posting` registra seu efeito em cada conta. Despesa e compra de cartão normalmente têm um posting; transferência e pagamento de fatura têm dois. Todo lançamento contém `household_id` e possui chaves estrangeiras compostas para assegurar que transação, conta e household coincidam.
 
-- `app_user`: id UUID, e-mail normalizado único, hash de senha (quando credenciais locais forem habilitadas), status, timestamps.
-- `household`: id UUID, nome, moeda padrão BRL, timestamps.
-- `household_member`: household, user, papel (OWNER/ADMIN/MEMBER/VIEWER), estado e timestamps; unique (household_id,user_id).
-- `audit_log`: id, household opcional, actor opcional, ação, tipo/id de alvo, timestamp e metadados permitidos. Nunca guardar tokens, senhas ou conteúdo bancário completo.
+## Tabelas atuais
 
-Todas as próximas entidades financeiras levam `household_id`. Conexão armazena apenas referência/token cifrado do provedor, com rotação e acesso restrito. Transação guarda valor decimal assinado ou valor + direção claramente definida, moeda, data, status (POSTED/PENDING), tipo, origem, descrição original, merchant/category opcionais, external id e `idempotency_key` única por conexão. Transferências próprias são ligadas por `transfer_group_id`; pagamento de cartão não conta como despesa se compras individuais foram importadas.
+- `financial_account`: tipo (`CURRENT`, `SAVINGS`, `PAYMENT`, `CASH`, `CREDIT_CARD`, `INVESTMENT`), instituição, nome personalizado, moeda, saldo inicial, abertura e status.
+- `transaction_category`: nome, nome normalizado e tipo `INCOME` ou `EXPENSE`, sempre pertencente a um household.
+- `merchant`: nome e forma normalizada, escopados por household.
+- `financial_transaction`: household, conta de origem, data da transação, data de processamento opcional, descrição original imutável, descrição normalizada, merchant, valor atual, `original_amount` imutável, moeda, tipo, status, categoria, fonte, identificador externo/namespace e vínculo de estorno.
+- `transaction_posting`: household, transação, conta e `balance_delta` assinado.
+- `transaction_change_audit`: household, transação, usuário, campo, valor anterior, valor novo e instante da alteração. Registra apenas identificadores de categoria/merchant ou valores; não copia payload bancário para logs.
 
-Parcelamento registra plano, principal, quantidade, parcela atual e calendário de ocorrências futuras; futuras são compromissos previstos, nunca transações realizadas. Recorrência detectada guarda frequência, valor esperado, dispersão histórica, próxima data, confiança e estado de confirmação; cada ocorrência pode referenciar transação ou ser prevista.
+Os valores usam `NUMERIC(19,4)`. O valor da transação é positivo. O sinal do posting indica efeito sobre o saldo daquela conta: positivo aumenta saldo de ativo ou dívida do cartão; negativo reduz saldo de ativo ou dívida do cartão. Para cartão, saldo inicial positivo representa dívida inicial.
 
-## Regras de integridade
+## Contabilização
 
-- Isolamento por household em todo acesso e associação; integridade referencial composta quando necessário.
-- Importação idempotente por `(connection_id, external_id)` e hash de fallback documentado para CSV/OFX.
-- Dados originais não são sobrescritos pela classificação; correções manuais têm precedência e autoria.
-- Decimal exato em cálculos; arredondamento apenas em apresentação/contrato definido.
-- Snapshot é fotografia temporal, não substitui ledger.
+- `INCOME` aumenta receita; `EXPENSE` e `CARD_PURCHASE` aumentam despesa.
+- `INTERNAL_TRANSFER` não entra em receita/despesa e requer dois postings de mesmo valor, em contas não cartão, um negativo e outro positivo.
+- `CARD_BILL_PAYMENT` não entra em despesa e exige saída de conta não cartão e redução da dívida de uma conta de cartão.
+- `REFUND` desconta despesa líquida e referencia despesa/compra original.
+- `REVERSAL` precisa apontar para transação realizada, ter o mesmo valor e inverter cada posting original.
+- Somente transações `POSTED` entram no saldo calculado. `PENDING` e `NEEDS_REVIEW` ficam fora dele.
+- O saldo calculado é saldo inicial mais postings realizados. Saldo informado pelo banco e divergência ainda não existem no esquema; serão snapshots na Sprint 3. Snapshot não altera transação.
+
+## Evolução planejada
+
+### Sprint 2
+
+- `import_batch`: arquivo/tentativa, conta selecionada, formato, hash, versão do parser, estado, contagens e operador.
+- `import_record`: número de registro, conteúdo bruto, campos lidos, identificador externo, resultado, eventual transação associada e erro.
+- `import_profile`: household, conta e mapeamento de cabeçalhos, delimitador, separador decimal e datas CSV.
+- Preview valida dados e duplicidades antes de confirmação; cancelar não cria transações.
+
+### Sprint 3
+
+- `financial_snapshot`: conta, data/hora da observação, saldo informado, origem e referência opcional a batch. Divergência será calculada contra saldo inicial e postings até a data, sem reparo automático.
+- `credit_card_statement`: conta de cartão, referência de período, fechamento, vencimento, saldo da fatura e status. Compras continuam sendo despesas; pagamento e pagamentos parciais reduzem a obrigação e não repetem despesa.
+- Pareamento de transferências usará postings nas contas e referências importadas, preservando ambos os registros de origem.
+
+Parcelamentos e recorrências futuros serão compromissos previstos separados de `financial_transaction` realizado. Orçamentos usarão categorias; Open Finance poderá fornecer novas origens sem alterar contabilização do domínio.

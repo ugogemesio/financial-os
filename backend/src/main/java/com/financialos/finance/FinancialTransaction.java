@@ -39,6 +39,8 @@ public class FinancialTransaction {
     private Merchant merchant;
     @Column(nullable = false, precision = 19, scale = 4)
     private BigDecimal amount;
+    @Column(name = "original_amount", nullable = false, precision = 19, scale = 4, updatable = false)
+    private BigDecimal originalAmount;
     @Column(nullable = false, length = 3)
     private String currency;
     @Enumerated(EnumType.STRING)
@@ -81,6 +83,7 @@ public class FinancialTransaction {
         this.descriptionNormalized = descriptionNormalized;
         this.merchant = merchant;
         this.amount = amount;
+        this.originalAmount = amount;
         this.currency = currency;
         this.type = type;
         this.status = status;
@@ -103,6 +106,11 @@ public class FinancialTransaction {
         this.updatedAt = Instant.now();
     }
 
+    public void changeAmount(BigDecimal amount) {
+        this.amount = amount;
+        this.updatedAt = Instant.now();
+    }
+
     public UUID getId() { return id; }
     public Household getHousehold() { return household; }
     public FinancialAccount getAccount() { return account; }
@@ -112,6 +120,7 @@ public class FinancialTransaction {
     public String getDescriptionNormalized() { return descriptionNormalized; }
     public Merchant getMerchant() { return merchant; }
     public BigDecimal getAmount() { return amount; }
+    public BigDecimal getOriginalAmount() { return originalAmount; }
     public String getCurrency() { return currency; }
     public TransactionType getType() { return type; }
     public TransactionStatus getStatus() { return status; }

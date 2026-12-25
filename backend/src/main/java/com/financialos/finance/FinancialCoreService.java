@@ -83,6 +83,9 @@ public class FinancialCoreService {
                 householdId, sourceAccount.getId(), command.externalIdNamespace(), command.externalId())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "External transaction id already exists for this account");
         }
+        if (command.externalId() != null && cleanOptional(command.externalIdNamespace()) == null) {
+            throw badRequest("An external id namespace is required when an external id is provided");
+        }
 
         TransactionCategory category = command.categoryId() == null ? null : category(householdId, command.categoryId());
         validateCategoryKind(command.type(), category);
@@ -94,6 +97,17 @@ public class FinancialCoreService {
         }
         if (command.type() != TransactionType.REVERSAL && command.type() != TransactionType.REFUND && reversalOf != null) {
             throw badRequest("Only refunds and reversals can reference an original transaction");
+        }
+        if (command.type() == TransactionType.REFUND && reversalOf != null
+                && reversalOf.getType() != TransactionType.EXPENSE && reversalOf.getType() != TransactionType.CARD_PURCHASE) {
+            throw badRequest("A refund must reference an expense or card purchase");
+        }
+        if (command.type() == TransactionType.REFUND && reversalOf != null && amount.compareTo(reversalOf.getAmount()) > 0) {
+            throw badRequest("A refund amount cannot exceed the original transaction amount");
+        }
+        if (command.type() == TransactionType.REVERSAL && reversalOf != null
+                && (reversalOf.getStatus() != TransactionStatus.POSTED || amount.compareTo(reversalOf.getAmount()) != 0)) {
+            throw badRequest("A full reversal must reference a posted transaction with the same amount");
         }
 
         List<ResolvedPosting> resolved = resolvePostings(householdId, sourceAccount, amount, currency, command);
@@ -136,9 +150,30 @@ public class FinancialCoreService {
         return transaction;
     }
 
+    @Transactional
+    public FinancialTransaction changeAmount(UUID householdId, UUID transactionId, BigDecimal newAmount, User actor) {
+        FinancialTransaction transaction = transaction(householdId, transactionId);
+        BigDecimal amount = decimal(newAmount, "amount", true);
+        if (transaction.getAmount().compareTo(amount) == 0) return transaction;
+        BigDecimal previous = transaction.getAmount();
+        List<TransactionPosting> currentPostings = postings.findAllByHouseholdIdAndTransactionId(householdId, transactionId);
+        for (TransactionPosting posting : currentPostings) {
+            posting.changeBalanceDelta(amount.multiply(BigDecimal.valueOf(posting.getBalanceDelta().signum())));
+        }
+        transaction.changeAmount(amount);
+        audits.save(new TransactionChangeAudit(transaction.getHousehold(), transaction, actor,
+                "amount", previous.toPlainString(), amount.toPlainString()));
+        return transaction;
+    }
+
     @Transactional(readOnly = true)
     public List<FinancialAccount> accounts(UUID householdId) {
         return accounts.findAllByHouseholdIdOrderByCustomName(householdId);
+    }
+
+    @Transactional(readOnly = true)
+    public FinancialAccount accountForHousehold(UUID householdId, UUID accountId) {
+        return account(householdId, accountId);
     }
 
     @Transactional(readOnly = true)
@@ -176,8 +211,18 @@ public class FinancialCoreService {
 
     @Transactional(readOnly = true)
     public BigDecimal netPostedExpenses(UUID householdId) {
-        BigDecimal result = transactions.sumNetPostedExpenses(householdId);
-        return result == null ? BigDecimal.ZERO : result;
+        return transactions.findAllByHouseholdIdAndStatusAndTypeIn(householdId, TransactionStatus.POSTED,
+                        List.of(TransactionType.EXPENSE, TransactionType.CARD_PURCHASE,
+                                TransactionType.REFUND, TransactionType.REVERSAL)).stream()
+                .map(transaction -> {
+                    boolean reducesExpenses = transaction.getType() == TransactionType.REFUND
+                            || (transaction.getType() == TransactionType.REVERSAL
+                            && transaction.getReversalOf() != null
+                            && (transaction.getReversalOf().getType() == TransactionType.EXPENSE
+                            || transaction.getReversalOf().getType() == TransactionType.CARD_PURCHASE));
+                    return reducesExpenses ? transaction.getAmount().negate() : transaction.getAmount();
+                })
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     private List<ResolvedPosting> resolvePostings(UUID householdId, FinancialAccount sourceAccount,
@@ -219,6 +264,10 @@ public class FinancialCoreService {
                     || resolved.stream().map(ResolvedPosting::balanceDelta).map(BigDecimal::signum).distinct().count() != 2) {
                 throw badRequest("An internal transfer requires two non-card accounts and opposite posting signs");
             }
+            if (resolved.stream().filter(p -> p.account().getId().equals(source.getId()))
+                    .anyMatch(p -> p.balanceDelta().signum() >= 0)) {
+                throw badRequest("The source account posting for a transfer must reduce its balance");
+            }
         }
         if (type == TransactionType.CARD_BILL_PAYMENT) {
             long cards = resolved.stream().filter(p -> p.account().getType() == FinancialAccountType.CREDIT_CARD).count();
@@ -230,12 +279,34 @@ public class FinancialCoreService {
         if (type == TransactionType.INCOME && resolved.getFirst().balanceDelta().signum() < 0) {
             throw badRequest("Income must increase an asset account balance");
         }
+        if (type == TransactionType.INCOME && source.getType() == FinancialAccountType.CREDIT_CARD) {
+            throw badRequest("Income cannot be posted to a credit card account");
+        }
         if ((type == TransactionType.EXPENSE || type == TransactionType.FEE || type == TransactionType.CASH_WITHDRAWAL)
                 && resolved.getFirst().balanceDelta().signum() > 0) {
             throw badRequest("This transaction type must reduce the source account balance");
         }
+        if ((type == TransactionType.EXPENSE || type == TransactionType.FEE || type == TransactionType.CASH_WITHDRAWAL)
+                && source.getType() == FinancialAccountType.CREDIT_CARD) {
+            throw badRequest("Use CARD_PURCHASE for expenses on a credit card account");
+        }
         if (type == TransactionType.CASH_DEPOSIT && resolved.getFirst().balanceDelta().signum() < 0) {
             throw badRequest("A cash deposit must increase the source account balance");
+        }
+        if (type == TransactionType.REFUND) {
+            int expectedSign = source.getType() == FinancialAccountType.CREDIT_CARD ? -1 : 1;
+            if (resolved.getFirst().balanceDelta().signum() != expectedSign) {
+                throw badRequest("Refund posting sign does not match the destination account");
+            }
+        }
+        if (type == TransactionType.REVERSAL && reversalOf != null) {
+            List<TransactionPosting> original = postings.findAllByHouseholdIdAndTransactionId(
+                    reversalOf.getHousehold().getId(), reversalOf.getId());
+            for (TransactionPosting originalPosting : original) {
+                boolean inverseExists = resolved.stream().anyMatch(p -> p.account().getId().equals(originalPosting.getAccount().getId())
+                        && p.balanceDelta().compareTo(originalPosting.getBalanceDelta().negate()) == 0);
+                if (!inverseExists) throw badRequest("A reversal must invert every original account posting");
+            }
         }
     }
 
@@ -294,7 +365,7 @@ public class FinancialCoreService {
     }
     private String normalizeText(String value) {
         String decomposed = Normalizer.normalize(value, Normalizer.Form.NFD).replaceAll("\\p{M}", "");
-        return decomposed.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", " ").trim().replaceAll(" +", " ");
+        return decomposed.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", " ").trim().replaceAll(" +", " ");
     }
     private String stringify(UUID value) { return value == null ? null : value.toString(); }
     private ResponseStatusException badRequest(String message) { return new ResponseStatusException(HttpStatus.BAD_REQUEST, message); }
