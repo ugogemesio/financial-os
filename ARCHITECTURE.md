@@ -1,0 +1,46 @@
+# Arquitetura
+
+## Decisão
+
+Monólito modular em Java 21, Spring Boot, Maven e PostgreSQL. O domínio não conhece APIs de fornecedores. Persistência relacional com Flyway como fonte do esquema. React/TypeScript/Vite será cliente separado quando a fundação da API estiver estável. Redis fica fora do MVP até existir necessidade medida de cache, fila ou coordenação.
+
+## Módulos
+
+```mermaid
+flowchart LR
+  UI[React web] --> API[API / Security]
+  API --> IAM[Identity & Household]
+  API --> Finance[Ledger & Accounts]
+  Finance --> Import[Import / Provider ports]
+  Import --> Adapters[OFX / CSV / Pluggy / Belvo]
+  Finance --> Intelligence[Recurring Intelligence]
+  Finance --> Planning[Budgets & Forecasts]
+  API --> Copilot[Financial Copilot]
+  Copilot --> Finance
+  IAM --> DB[(PostgreSQL)]
+  Finance --> DB
+  Import --> DB
+  Intelligence --> DB
+  Planning --> DB
+  Copilot --> DB
+```
+
+Dependências apontam para dentro: `api` coordena casos de uso; os módulos de domínio definem contratos; adaptadores externos implementam portas. Nenhum provedor ou LLM calcula saldo/projeção autoritativa.
+
+## Isolamento e identidade
+
+Usuários podem pertencer a households via membership. Registros financeiros têm `household_id`; cada operação de aplicação obtém o household autorizado do contexto autenticado e filtra por ele. Não aceitar `household_id` arbitrário do cliente. Na etapa de SaaS, considerar Row Level Security como defesa adicional, após validação operacional.
+
+## Integrações
+
+Porta `FinancialDataProvider` para conexão, contas, transações, saldo e desconexão. Importadores OFX/CSV e sandbox vêm antes de conectores de produção. Normalização preserva payload/descrição de origem com minimização, referência externa e chave idempotente. Adaptadores Open Finance ficam em infraestrutura e traduzem para os comandos internos.
+
+O modo inicial é inteiramente local: API e PostgreSQL no computador do usuário, sem serviços pagos obrigatórios. O conector de produção fica condicionado à validação de acesso Open Finance real sem cobrança e dos requisitos para atuar como instituição receptora. Sandbox não representa conexão de produção.
+
+## Persistência e valores
+
+Dinheiro usa `NUMERIC(19,4)` no banco e `BigDecimal` no Java. Datas de transação são `DATE`; timestamps de integração usam UTC. Transações realizadas, compromissos futuros e projeções são registros/tipos distintos. Migrações Flyway são aditivas e versionadas.
+
+## Operação local e cloud
+
+Compose inicia PostgreSQL para desenvolvimento. Configuração por variáveis de ambiente; segredos não entram no Git. Em cloud: PostgreSQL gerenciado, TLS, backups testados, armazenamento de segredos gerenciado, métricas Actuator/Micrometer e logs sem dados financeiros sensíveis.

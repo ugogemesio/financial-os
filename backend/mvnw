@@ -1,0 +1,17 @@
+#!/usr/bin/env sh
+set -eu
+MAVEN_VERSION=3.9.11
+MAVEN_USER_HOME=${MAVEN_USER_HOME:-${HOME}/.m2}
+MAVEN_HOME_DIR="${MAVEN_USER_HOME}/wrapper/dists/apache-maven-${MAVEN_VERSION}"
+MAVEN_BIN="${MAVEN_HOME_DIR}/apache-maven-${MAVEN_VERSION}/bin/mvn"
+if [ ! -x "${MAVEN_BIN}" ]; then
+  mkdir -p "${MAVEN_HOME_DIR}"
+  ARCHIVE="${MAVEN_HOME_DIR}/apache-maven-${MAVEN_VERSION}-bin.zip"
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/${MAVEN_VERSION}/apache-maven-${MAVEN_VERSION}-bin.zip" -o "${ARCHIVE}"
+  else
+    wget -q "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/${MAVEN_VERSION}/apache-maven-${MAVEN_VERSION}-bin.zip" -O "${ARCHIVE}"
+  fi
+  unzip -q -o "${ARCHIVE}" -d "${MAVEN_HOME_DIR}"
+fi
+exec "${MAVEN_BIN}" "$@"

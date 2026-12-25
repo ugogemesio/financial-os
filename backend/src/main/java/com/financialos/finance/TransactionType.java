@@ -1,0 +1,6 @@
+package com.financialos.finance;
+
+public enum TransactionType {
+    INCOME, EXPENSE, INTERNAL_TRANSFER, CARD_PURCHASE, CARD_BILL_PAYMENT,
+    REVERSAL, REFUND, CASH_WITHDRAWAL, CASH_DEPOSIT, FEE
+}

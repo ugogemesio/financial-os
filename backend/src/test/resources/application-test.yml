@@ -1,0 +1,5 @@
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:55433/financial_os_test}
+    username: ${DB_USERNAME:financial_os_test}
+    password: ${DB_PASSWORD:local_test_only}

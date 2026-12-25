@@ -1,0 +1,22 @@
+spring:
+  application:
+    name: financial-os-api
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:55432/financial_os}
+    username: ${DB_USERNAME:financial_os}
+    password: ${DB_PASSWORD:local_dev_only}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
