@@ -166,6 +166,18 @@ public class FinancialCoreService {
         return transaction;
     }
 
+    @Transactional
+    public FinancialTransaction voidForTransferMatch(UUID householdId, UUID transactionId, User actor) {
+        FinancialTransaction transaction = transaction(householdId, transactionId);
+        if (transaction.getStatus() != TransactionStatus.POSTED || transaction.getType() == TransactionType.INTERNAL_TRANSFER) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Only posted non-transfer transactions can be replaced");
+        }
+        transaction.changeStatus(TransactionStatus.VOIDED);
+        audits.save(new TransactionChangeAudit(transaction.getHousehold(), transaction, actor,
+                "status", TransactionStatus.POSTED.name(), TransactionStatus.VOIDED.name()));
+        return transaction;
+    }
+
     @Transactional(readOnly = true)
     public List<FinancialAccount> accounts(UUID householdId) {
         return accounts.findAllByHouseholdIdOrderByCustomName(householdId);
@@ -345,14 +357,16 @@ public class FinancialCoreService {
         return normalized;
     }
     private BigDecimal decimal(BigDecimal value, String field, boolean positive) {
-        if (value == null || (positive && value.signum() <= 0) || value.scale() > 4) {
-            throw badRequest(field + " must have at most four decimal places" + (positive ? " and be positive" : ""));
+        if (value == null || (positive && value.signum() <= 0) || value.scale() > 4
+                || (long) value.precision() - value.scale() > 15) {
+            throw badRequest(field + " must fit NUMERIC(19,4)" + (positive ? " and be positive" : ""));
         }
         return value;
     }
     private BigDecimal signedDecimal(BigDecimal value, String field) {
-        if (value == null || value.signum() == 0 || value.scale() > 4) {
-            throw badRequest(field + " must be non-zero and have at most four decimal places");
+        if (value == null || value.signum() == 0 || value.scale() > 4
+                || (long) value.precision() - value.scale() > 15) {
+            throw badRequest(field + " must be non-zero and fit NUMERIC(19,4)");
         }
         return value;
     }

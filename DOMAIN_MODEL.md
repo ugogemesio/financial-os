@@ -1,6 +1,6 @@
 # Financial Core — modelo de domínio
 
-## Modelo implementado na Sprint 1
+## Modelo implementado
 
 ```mermaid
 erDiagram
@@ -16,6 +16,22 @@ erDiagram
   FINANCIAL_TRANSACTION o|--o| FINANCIAL_TRANSACTION : reversal_of
   FINANCIAL_TRANSACTION ||--o{ TRANSACTION_CHANGE_AUDIT : audited_changes
   HOUSEHOLD ||--o{ TRANSACTION_CHANGE_AUDIT : scopes
+  HOUSEHOLD ||--o{ IMPORT_PROFILE : configures
+  FINANCIAL_ACCOUNT o|--o{ IMPORT_PROFILE : may_bind
+  HOUSEHOLD ||--o{ IMPORT_BATCH : scopes
+  FINANCIAL_ACCOUNT ||--o{ IMPORT_BATCH : receives
+  IMPORT_PROFILE ||--o{ IMPORT_BATCH : interprets
+  IMPORT_BATCH ||--o{ IMPORT_RECORD : contains
+  IMPORT_RECORD o|--o| FINANCIAL_TRANSACTION : identifies_or_creates
+  FINANCIAL_ACCOUNT ||--o{ FINANCIAL_SNAPSHOT : observes
+  IMPORT_BATCH o|--o{ FINANCIAL_SNAPSHOT : may_supply
+  FINANCIAL_SNAPSHOT ||--o{ FINANCIAL_RECONCILIATION_ITEM : reconciles_later
+  CREDIT_CARD_STATEMENT ||--o{ CREDIT_CARD_STATEMENT_PURCHASE : includes
+  CREDIT_CARD_STATEMENT ||--o{ CREDIT_CARD_STATEMENT_PAYMENT : settles
+  FINANCIAL_TRANSACTION ||--o| CREDIT_CARD_STATEMENT_PURCHASE : linked_purchase
+  FINANCIAL_TRANSACTION ||--o| CREDIT_CARD_STATEMENT_PAYMENT : payment_event
+  FINANCIAL_TRANSFER_MATCH }o--|| FINANCIAL_TRANSACTION : outgoing
+  FINANCIAL_TRANSFER_MATCH }o--|| FINANCIAL_TRANSACTION : incoming
 ```
 
 `financial_transaction` é o evento econômico. `transaction_posting` registra seu efeito em cada conta. Despesa e compra de cartão normalmente têm um posting; transferência e pagamento de fatura têm dois. Todo lançamento contém `household_id` e possui chaves estrangeiras compostas para assegurar que transação, conta e household coincidam.
@@ -31,6 +47,14 @@ erDiagram
 
 Os valores usam `NUMERIC(19,4)`. O valor da transação é positivo. O sinal do posting indica efeito sobre o saldo daquela conta: positivo aumenta saldo de ativo ou dívida do cartão; negativo reduz saldo de ativo ou dívida do cartão. Para cartão, saldo inicial positivo representa dívida inicial.
 
+## Importação CSV (Sprint 2)
+
+- `import_profile`: configuração por household, opcionalmente presa a uma conta. Define delimitador, separadores decimal/de milhar, formato de data, convenção de sinais e mapeamento dos cabeçalhos CSV para campos canônicos (`date`, `processedDate`, `description`, `amount`, `debit`, `credit`, `externalId`).
+- `import_batch`: uma tentativa de upload, arquivo (nome seguro e SHA-256), conta, perfil, usuário, versão do parser, estado e contagens. Estados: `PREVIEWED`, `CONFIRMED`, `PARTIAL`, `CANCELLED`, `FAILED`.
+- `import_record`: linha numerada com campos originais, interpretação, fingerprint, estado, erro e vínculo opcional à transação existente/criada. Conteúdo bruto guardado como texto reconstruído dos campos CSV; SHA-256 registra a identidade do arquivo original.
+- Preview valida sem criar transações. Só lote `CONFIRMED`/`PARTIAL` com linha `IMPORTED`/`DUPLICATE` constitui evidência de arquivo importado; preview e cancelamento não bloqueiam novo envio. Confirmação bloqueia o batch e a conta, revalida duplicidades/IDs externos e cria lançamentos na mesma transação de banco. Duplicidade provável exige inclusão explícita por ID de registro; por padrão não é importada. O processo nunca substitui uma transação nem modifica correções manuais já feitas.
+- A API limita o arquivo a 5 MB e a 10.000 linhas. Aceita UTF-8; rejeita conteúdo binário, cabeçalho ausente/duplicado, mapeamentos inexistentes, linha irregular, data/valor inválido e precisão acima do limite. Valores monetários aceitos respeitam 15 dígitos inteiros e até 4 decimais (`NUMERIC(19,4)`). Agrupamentos são verificados antes da normalização; notação científica é aceita apenas quando o resultado respeita esses limites. Logs não contêm conteúdo financeiro.
+
 ## Contabilização
 
 - `INCOME` aumenta receita; `EXPENSE` e `CARD_PURCHASE` aumentam despesa.
@@ -41,19 +65,12 @@ Os valores usam `NUMERIC(19,4)`. O valor da transação é positivo. O sinal do 
 - Somente transações `POSTED` entram no saldo calculado. `PENDING` e `NEEDS_REVIEW` ficam fora dele.
 - O saldo calculado é saldo inicial mais postings realizados. Saldo informado pelo banco e divergência ainda não existem no esquema; serão snapshots na Sprint 3. Snapshot não altera transação.
 
-## Evolução planejada
+## Sprint 3 implementada
 
-### Sprint 2
-
-- `import_batch`: arquivo/tentativa, conta selecionada, formato, hash, versão do parser, estado, contagens e operador.
-- `import_record`: número de registro, conteúdo bruto, campos lidos, identificador externo, resultado, eventual transação associada e erro.
-- `import_profile`: household, conta e mapeamento de cabeçalhos, delimitador, separador decimal e datas CSV.
-- Preview valida dados e duplicidades antes de confirmação; cancelar não cria transações.
-
-### Sprint 3
-
-- `financial_snapshot`: conta, data/hora da observação, saldo informado, origem e referência opcional a batch. Divergência será calculada contra saldo inicial e postings até a data, sem reparo automático.
-- `credit_card_statement`: conta de cartão, referência de período, fechamento, vencimento, saldo da fatura e status. Compras continuam sendo despesas; pagamento e pagamentos parciais reduzem a obrigação e não repetem despesa.
-- Pareamento de transferências usará postings nas contas e referências importadas, preservando ambos os registros de origem.
+- `import_batch` diferencia CSV e OFX; importação OFX aceita SGML 1.x/XML 2.x, mantém conteúdo e identificadores externos, permite preview/cancelamento e exige confirmação. FITID e correspondência estrita são reavaliados antes da criação para dedupe cruzada CSV/OFX. OFX `LEDGERBAL` é persistido como snapshot ao confirmar o batch.
+- `financial_snapshot` registra conta, instante, saldo informado, origem e batch opcional. Reconciliação usa saldo inicial + postings `POSTED` até a data UTC e retorna valor calculado, diferença assinada/absoluta e explicação; não cria ou altera transações.
+- `financial_reconciliation_item` reserva associação de snapshot, registro importado e transação, sem fluxo de reconciliação individual nesta sprint.
+- `credit_card_statement` registra ciclo, fechamento, vencimento e saldo informado. Compras `CARD_PURCHASE` podem ser associadas uma vez dentro do ciclo. Pagamentos parciais/totais geram `CARD_BILL_PAYMENT`, com postings de saída bancária e redução da obrigação no cartão; não geram despesa.
+- `financial_transfer_match` guarda sugestões, confiança, decisão e transferência substituta. A confirmação exige sessão autorizada, invalida com trilha auditável a saída/entrada anteriores e cria uma transferência interna equivalente; só transações POSTED de despesa/receita, mesmo valor/moeda, contas distintas e intervalo máximo de 3 dias são candidatas. A sugestão usa descrição como sinal adicional e nunca confirma automaticamente.
 
 Parcelamentos e recorrências futuros serão compromissos previstos separados de `financial_transaction` realizado. Orçamentos usarão categorias; Open Finance poderá fornecer novas origens sem alterar contabilização do domínio.

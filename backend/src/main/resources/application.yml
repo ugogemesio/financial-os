@@ -11,6 +11,10 @@ spring:
     open-in-view: false
   flyway:
     enabled: true
+  servlet:
+    multipart:
+      max-file-size: ${IMPORT_MAX_FILE_SIZE:5MB}
+      max-request-size: ${IMPORT_MAX_REQUEST_SIZE:6MB}
 management:
   endpoints:
     web:

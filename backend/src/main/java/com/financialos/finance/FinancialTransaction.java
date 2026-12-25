@@ -111,6 +111,11 @@ public class FinancialTransaction {
         this.updatedAt = Instant.now();
     }
 
+    public void changeStatus(TransactionStatus status) {
+        this.status = status;
+        this.updatedAt = Instant.now();
+    }
+
     public UUID getId() { return id; }
     public Household getHousehold() { return household; }
     public FinancialAccount getAccount() { return account; }

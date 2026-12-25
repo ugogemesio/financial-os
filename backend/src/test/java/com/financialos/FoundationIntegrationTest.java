@@ -12,6 +12,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import com.financialos.identity.UserRepository;
@@ -23,6 +24,9 @@ import com.financialos.finance.MerchantRepository;
 import com.financialos.finance.FinancialTransactionRepository;
 import com.financialos.finance.TransactionPostingRepository;
 import com.financialos.finance.TransactionChangeAuditRepository;
+import com.financialos.importing.ImportBatchRepository;
+import com.financialos.importing.ImportProfileRepository;
+import com.financialos.importing.ImportRecordRepository;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 
 @SpringBootTest
@@ -39,9 +43,19 @@ class FoundationIntegrationTest {
     @Autowired FinancialTransactionRepository financialTransactions;
     @Autowired TransactionPostingRepository postings;
     @Autowired TransactionChangeAuditRepository transactionAudits;
+    @Autowired ImportRecordRepository importRecords;
+    @Autowired ImportBatchRepository importBatches;
+    @Autowired ImportProfileRepository importProfiles;
+    @Autowired JdbcTemplate jdbc;
 
     @BeforeEach
     void clearDatabase() {
+        jdbc.update("delete from financial_transfer_match"); jdbc.update("delete from financial_reconciliation_item");
+        jdbc.update("delete from credit_card_statement_payment"); jdbc.update("delete from credit_card_statement_purchase");
+        jdbc.update("delete from credit_card_statement"); jdbc.update("delete from financial_snapshot");
+        importRecords.deleteAll();
+        importBatches.deleteAll();
+        importProfiles.deleteAll();
         transactionAudits.deleteAll();
         postings.deleteAll();
         financialTransactions.deleteAll();

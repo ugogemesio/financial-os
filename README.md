@@ -18,6 +18,8 @@ A API ficará em `http://localhost:18080`; o endpoint de saúde fica em `http://
 
 Financial Core está disponível em `/api/households/{householdId}/accounts`, `/categories`, `/merchants` e `/transactions`. Transações permitem criar postings multi-conta; resumo de despesa líquida fica em `/transactions/summary`. Alterações manuais de categoria, merchant e valor têm histórico em `/transactions/{transactionId}/audit`.
 
+Importação CSV local: crie um perfil em `/api/households/{householdId}/import-profiles`, envie o arquivo para `/api/households/{householdId}/imports/csv/preview?accountId=...&profileId=...`, revise a amostra e erros, depois use `POST /imports/{batchId}/confirm` ou `POST /imports/{batchId}/cancel`. Um preview não cria transações. Registros confirmados aparecem em `GET /api/households/{householdId}/transactions`. O upload tem limite de 5 MB e 10.000 linhas; aceite UTF-8. O perfil configura delimitador, separador decimal/de milhar, padrão de data, convenção de sinais e nomes de cabeçalhos. Solicitações mutáveis exigem sessão autenticada e CSRF.
+
 Para executar testes automatizados sem instalar Java no host, use `docker compose --profile test run --rm api-tests`. O perfil inicia um PostgreSQL isolado na porta local 55433 e guarda o cache Maven em volume separado.
 
 ## Documentação
