@@ -31,6 +31,8 @@
 - `GET /api/households/{householdId}/imports/{batchId}` consulta resumo/amostra; `GET .../{batchId}/records` lista todas as linhas.
 - `POST .../{batchId}/confirm` confirma. Corpo opcional `{"includePossibleDuplicateRecordIds":["..."]}` importa explicitamente linhas sinalizadas. `POST .../{batchId}/cancel` cancela preview.
 - Linha normal de débito vira `EXPENSE`; crédito vira `INCOME`; em cartão, compra a débito vira `CARD_PURCHASE` e crédito exige revisão/vínculo futuro. Isso evita converter um crédito de cartão em receita sem contexto de estorno/reembolso.
+- Reenvio só é deduplicado contra lotes concluídos com linhas importadas/duplicadas. Previews não confirmados e cancelados não bloqueiam; confirmação serializa por batch e conta e é atômica.
+- Parser monetário valida grupos, notação científica, até 15 dígitos inteiros e até 4 decimais, sem aceitar valores que excedam `NUMERIC(19,4)`.
 
 ## Sprint 3 — OFX, reconciliação e cartão
 

@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.financialos.finance.FinancialAccountRepository;
 import com.financialos.finance.FinancialTransactionRepository;
@@ -20,6 +21,16 @@ import com.financialos.identity.UserRepository;
 import com.financialos.importing.ImportBatchRepository;
 import com.financialos.importing.ImportProfileRepository;
 import com.financialos.importing.ImportRecordRepository;
+import com.financialos.importing.CsvImportService;
+import com.financialos.importing.ImportBatchStatus;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,6 +42,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -49,6 +61,8 @@ class CsvImportIntegrationTest {
     @Autowired ImportRecordRepository importRecords;
     @Autowired ImportBatchRepository importBatches;
     @Autowired ImportProfileRepository importProfiles;
+    @Autowired CsvImportService csvImports;
+    @Autowired JdbcTemplate jdbc;
 
     @BeforeEach
     void clearDatabase() {
@@ -166,6 +180,134 @@ class CsvImportIntegrationTest {
         mvc.perform(get(path(owner, "/imports/" + batch)).session(other.session())).andExpect(status().isNotFound());
     }
 
+    @Test
+    void unconfirmedPreviewsDoNotBlockTheSameFileAndConfirmedReplayIsDuplicate() throws Exception {
+        TestUser user = user("csv-unconfirmed-replay@example.local"); String account = account(user, "CURRENT");
+        String profile = profile(user, account, ";", ",", ".", "dd/MM/yyyy",
+                "NEGATIVE_IS_DEBIT", "Data", "Descrição", "Valor", null, false);
+        String csv = "Data;Descrição;Valor\n21/12/2026;Mercado;-12,34\n";
+        MvcResult firstPreview = preview(user, account, profile, "same.csv", csv);
+        MvcResult secondPreview = preview(user, account, profile, "same.csv", csv);
+        assertJson(firstPreview, "$.sample[0].status", "READY");
+        assertJson(secondPreview, "$.sample[0].status", "READY");
+        confirm(user, json(secondPreview, "$.id"));
+        confirm(user, json(firstPreview, "$.id"));
+        MvcResult replay = preview(user, account, profile, "same.csv", csv);
+        assertJson(replay, "$.sample[0].status", "DUPLICATE");
+        confirm(user, json(replay, "$.id"));
+        assertEquals(1, transactions.count());
+    }
+
+    @Test
+    void cancelledBatchDoesNotBlockReimportOfItsFile() throws Exception {
+        TestUser user = user("csv-cancel-reimport@example.local"); String account = account(user, "CURRENT");
+        String profile = profile(user, account, ";", ",", ".", "dd/MM/yyyy",
+                "NEGATIVE_IS_DEBIT", "Data", "Descrição", "Valor", null, false);
+        String csv = "Data;Descrição;Valor\n21/12/2026;Mercado;-12,34\n";
+        MvcResult first = preview(user, account, profile, "cancelled.csv", csv);
+        mvc.perform(post(path(user, "/imports/" + json(first, "$.id") + "/cancel"))
+                        .session(user.session()).with(csrf())).andExpect(status().isOk());
+        MvcResult second = preview(user, account, profile, "cancelled.csv", csv);
+        assertJson(second, "$.sample[0].status", "READY");
+        confirm(user, json(second, "$.id"));
+        assertEquals(1, transactions.count());
+    }
+
+    @Test
+    void confirmsOfTheSameBatchRunConcurrentlyAreIdempotent() throws Exception {
+        TestUser user = user("csv-same-batch-race@example.local"); String account = account(user, "CURRENT");
+        String profile = profile(user, account, ",", ".", null, "yyyy-MM-dd",
+                "NEGATIVE_IS_DEBIT", "Date", "Description", "Amount", null, false);
+        MvcResult batch = preview(user, account, profile, "race.csv",
+                "Date,Description,Amount\n2026-12-21,Race debit,-10.00\n");
+        String batchId = json(batch, "$.id");
+        List<ImportBatchStatus> results = concurrently(
+                () -> csvImports.confirm(java.util.UUID.fromString(user.householdId()), java.util.UUID.fromString(batchId), Set.of()).getStatus(),
+                () -> csvImports.confirm(java.util.UUID.fromString(user.householdId()), java.util.UUID.fromString(batchId), Set.of()).getStatus());
+        assertEquals(List.of(ImportBatchStatus.CONFIRMED, ImportBatchStatus.CONFIRMED), results);
+        assertEquals(1, transactions.count());
+    }
+
+    @Test
+    void confirmationsOfTwoBatchesWithTheSameFileRunConcurrentlyWithoutDuplicateTransactions() throws Exception {
+        TestUser user = user("csv-two-batch-race@example.local"); String account = account(user, "CURRENT");
+        String profile = profile(user, account, ",", ".", null, "yyyy-MM-dd",
+                "NEGATIVE_IS_DEBIT", "Date", "Description", "Amount", null, false);
+        String csv = "Date,Description,Amount\n2026-12-21,Race debit,-10.00\n";
+        MvcResult first = preview(user, account, profile, "race-a.csv", csv);
+        MvcResult second = preview(user, account, profile, "race-b.csv", csv);
+        assertJson(first, "$.sample[0].status", "READY");
+        assertJson(second, "$.sample[0].status", "READY");
+        String firstId = json(first, "$.id"); String secondId = json(second, "$.id");
+        List<ImportBatchStatus> results = concurrently(
+                () -> csvImports.confirm(java.util.UUID.fromString(user.householdId()), java.util.UUID.fromString(firstId), Set.of()).getStatus(),
+                () -> csvImports.confirm(java.util.UUID.fromString(user.householdId()), java.util.UUID.fromString(secondId), Set.of()).getStatus());
+        assertEquals(List.of(ImportBatchStatus.CONFIRMED, ImportBatchStatus.CONFIRMED), results);
+        assertEquals(1, transactions.count());
+        MvcResult records = mvc.perform(get(path(user, "/imports/" + firstId + "/records")).session(user.session()))
+                .andExpect(status().isOk()).andReturn();
+        MvcResult secondRecords = mvc.perform(get(path(user, "/imports/" + secondId + "/records")).session(user.session()))
+                .andExpect(status().isOk()).andReturn();
+        int imported = "IMPORTED".equals(json(records, "$[0].status")) ? 1 : 0;
+        imported += "IMPORTED".equals(json(secondRecords, "$[0].status")) ? 1 : 0;
+        assertEquals(1, imported);
+    }
+
+    @Test
+    void confirmationFailureRollsBackAllTransactionsInTheBatch() throws Exception {
+        TestUser user = user("csv-atomic-failure@example.local"); String account = account(user, "CURRENT");
+        String profile = profile(user, account, ",", ".", null, "yyyy-MM-dd",
+                "NEGATIVE_IS_DEBIT", "Date", "Description", "Amount", null, false);
+        MvcResult batch = preview(user, account, profile, "atomic.csv",
+                "Date,Description,Amount\n2026-12-21,Good first,-10.00\n2026-12-22,FAIL_SENTINEL,-20.00\n");
+        jdbc.execute("CREATE OR REPLACE FUNCTION test_fail_csv_confirmation() RETURNS trigger LANGUAGE plpgsql AS $$ " +
+                "BEGIN IF NEW.description_original = 'FAIL_SENTINEL' THEN RAISE EXCEPTION 'injected test failure'; END IF; RETURN NEW; END $$");
+        jdbc.execute("DROP TRIGGER IF EXISTS test_fail_csv_confirmation_trigger ON financial_transaction");
+        jdbc.execute("CREATE TRIGGER test_fail_csv_confirmation_trigger BEFORE INSERT ON financial_transaction " +
+                "FOR EACH ROW EXECUTE FUNCTION test_fail_csv_confirmation()");
+        try {
+            assertThrows(jakarta.servlet.ServletException.class, () -> mvc.perform(
+                    post(path(user, "/imports/" + json(batch, "$.id") + "/confirm"))
+                            .session(user.session()).with(csrf())).andReturn());
+            assertEquals(0, transactions.count());
+            MvcResult unchanged = mvc.perform(get(path(user, "/imports/" + json(batch, "$.id")))
+                            .session(user.session())).andExpect(status().isOk()).andReturn();
+            assertJson(unchanged, "$.status", "PREVIEWED");
+        } finally {
+            jdbc.execute("DROP TRIGGER IF EXISTS test_fail_csv_confirmation_trigger ON financial_transaction");
+            jdbc.execute("DROP FUNCTION IF EXISTS test_fail_csv_confirmation()");
+        }
+    }
+
+    @Test
+    void numericParserEnforcesNumeric19Scale4AndConfiguredGrouping() throws Exception {
+        TestUser user = user("csv-precision@example.local"); String account = account(user, "CURRENT");
+        String profile = profile(user, account, ";", ",", ".", "dd/MM/yyyy",
+                "NEGATIVE_IS_DEBIT", "Data", "Descrição", "Valor", null, false);
+        String csv = "Data;Descrição;Valor\n"
+                + "21/12/2026;Agrupado curto;-1.234,56\n"
+                + "21/12/2026;Agrupado longo;-12.345,67\n"
+                + "21/12/2026;Limite;-999999999999999,9999\n"
+                + "21/12/2026;Científico inteiro;-1e3\n"
+                + "21/12/2026;Científico decimal;-1e-4\n"
+                + "21/12/2026;Grupo malformado;-1.2.3,45\n"
+                + "21/12/2026;Decimal repetido;-1,2,3\n"
+                + "21/12/2026;Inteiro excedido;-1000000000000000\n"
+                + "21/12/2026;Escala excedida;-1,00001\n"
+                + "21/12/2026;Expoente inteiro excedido;-1e16\n"
+                + "21/12/2026;Expoente decimal excedido;-1e-5\n";
+        MvcResult batch = preview(user, account, profile, "precision.csv", csv);
+        assertJson(batch, "$.totalRows", 11);
+        assertJson(batch, "$.invalidRows", 6);
+        assertJson(batch, "$.sample[0].amount", 1234.56);
+        assertJson(batch, "$.sample[1].amount", 12345.67);
+        assertJson(batch, "$.sample[2].amount", 999999999999999.9999);
+        assertJson(batch, "$.sample[3].amount", 1000);
+        assertJson(batch, "$.sample[4].amount", 0.0001);
+        confirm(user, json(batch, "$.id"));
+        assertEquals(5, transactions.count());
+    }
+
     private TestUser user(String email) throws Exception {
         mvc.perform(post("/api/auth/register").with(csrf()).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"" + email + "\",\"password\":\"local-password-123\",\"householdName\":\"Casa\"}"))
@@ -218,6 +360,22 @@ class CsvImportIntegrationTest {
             assertEquals(expectedNumber.doubleValue(), actualNumber.doubleValue(), 0.00001);
         } else {
             assertEquals(expected, actual);
+        }
+    }
+    private <T> List<T> concurrently(Callable<T> first, Callable<T> second) throws Exception {
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            Callable<T> gatedFirst = () -> { ready.countDown(); start.await(); return first.call(); };
+            Callable<T> gatedSecond = () -> { ready.countDown(); start.await(); return second.call(); };
+            Future<T> firstResult = executor.submit(gatedFirst);
+            Future<T> secondResult = executor.submit(gatedSecond);
+            if (!ready.await(5, TimeUnit.SECONDS)) throw new AssertionError("Concurrent calls did not become ready");
+            start.countDown();
+            return List.of(firstResult.get(10, TimeUnit.SECONDS), secondResult.get(10, TimeUnit.SECONDS));
+        } finally {
+            executor.shutdownNow();
         }
     }
     private record TestUser(String householdId, MockHttpSession session) {}

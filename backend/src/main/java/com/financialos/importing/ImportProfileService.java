@@ -61,11 +61,14 @@ public class ImportProfileService {
         }
         if (oneCharacter(decimalSeparator) == null || Character.isDigit(decimalSeparator.charAt(0))
                 || decimalSeparator.charAt(0) == '\r' || decimalSeparator.charAt(0) == '\n'
-                || decimalSeparator.charAt(0) == '"') {
+                || decimalSeparator.charAt(0) == '"' || decimalSeparator.equals("e") || decimalSeparator.equals("E")
+                || decimalSeparator.equals("+") || decimalSeparator.equals("-")) {
             throw badRequest("Decimal separator must be one punctuation character");
         }
         if (groupingSeparator != null && (oneCharacter(groupingSeparator) == null
-                || groupingSeparator.equals("\r") || groupingSeparator.equals("\n") || groupingSeparator.equals("\""))) {
+                || groupingSeparator.equals("\r") || groupingSeparator.equals("\n") || groupingSeparator.equals("\"")
+                || groupingSeparator.equals("e") || groupingSeparator.equals("E")
+                || groupingSeparator.equals("+") || groupingSeparator.equals("-"))) {
             throw badRequest("Grouping separator must be one character or empty");
         }
         if (delimiter.equals(decimalSeparator) || (groupingSeparator != null

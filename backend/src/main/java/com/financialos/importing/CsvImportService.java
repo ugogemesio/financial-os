@@ -53,15 +53,6 @@ public class CsvImportService {
     private static final String CSV_EXTERNAL_NAMESPACE = "CSV";
     private static final int MAX_COLUMNS = 100;
     private static final int MAX_CELL_CHARS = 20_000;
-    private static final List<ImportRecordStatus> CONFIRMED_RECORD_STATUSES =
-            List.of(ImportRecordStatus.IMPORTED, ImportRecordStatus.DUPLICATE);
-    private static final List<ImportRecordStatus> SEEN_FILE_RECORD_STATUSES =
-            List.of(ImportRecordStatus.READY, ImportRecordStatus.POSSIBLE_DUPLICATE,
-                    ImportRecordStatus.IMPORTED, ImportRecordStatus.DUPLICATE);
-    private static final List<ImportBatchStatus> CONFIRMED_BATCH_STATUSES =
-            List.of(ImportBatchStatus.CONFIRMED, ImportBatchStatus.PARTIAL);
-    private static final List<ImportBatchStatus> PREVIEW_BATCH_STATUSES =
-            List.of(ImportBatchStatus.PREVIEWED, ImportBatchStatus.CONFIRMED, ImportBatchStatus.PARTIAL);
 
     private final ImportBatchRepository batches;
     private final ImportRecordRepository records;
@@ -222,9 +213,9 @@ public class CsvImportService {
                 duplicates++;
                 continue;
             }
-            ImportRecord sameFileAlreadyConfirmed = records.findPriorSameFileRecord(householdId,
-                    batch.getAccount().getId(), batchId, batch.getFileSha256(), record.getRowNumber(),
-                    CONFIRMED_BATCH_STATUSES, CONFIRMED_RECORD_STATUSES).orElse(null);
+            ImportRecord sameFileAlreadyConfirmed = records.findPriorSameFileRecords(householdId,
+                    batch.getAccount().getId(), batchId, batch.getFileSha256(), record.getRowNumber())
+                    .stream().findFirst().orElse(null);
             if (sameFileAlreadyConfirmed != null) {
                 FinancialTransaction prior = sameFileAlreadyConfirmed.getTransaction() != null
                         ? sameFileAlreadyConfirmed.getTransaction() : sameFileAlreadyConfirmed.getDuplicateCandidate();
@@ -321,14 +312,12 @@ public class CsvImportService {
     private ImportRecord classifyRow(UUID householdId, Household household, FinancialAccount account,
             ImportProfile profile, ImportBatch batch, int rowNumber, RawCsvRow raw, ParsedRow parsed,
             Map<String, ImportRecord> seenFingerprints, Map<String, ImportRecord> seenExternalIds) {
-        ImportRecord sameFileRecord = records.findPriorSameFileRecord(householdId, account.getId(), batch.getId(),
-                batch.getFileSha256(), rowNumber, PREVIEW_BATCH_STATUSES, SEEN_FILE_RECORD_STATUSES).orElse(null);
+        ImportRecord sameFileRecord = records.findPriorSameFileRecords(householdId, account.getId(), batch.getId(),
+                batch.getFileSha256(), rowNumber).stream().findFirst().orElse(null);
         if (sameFileRecord != null) {
             FinancialTransaction existing = sameFileRecord.getTransaction() != null
                     ? sameFileRecord.getTransaction() : sameFileRecord.getDuplicateCandidate();
-            ImportRecordStatus status = CONFIRMED_BATCH_STATUSES.contains(sameFileRecord.getBatch().getStatus())
-                    ? ImportRecordStatus.DUPLICATE : ImportRecordStatus.POSSIBLE_DUPLICATE;
-            return record(household, batch, rowNumber, raw, parsed, status,
+            return record(household, batch, rowNumber, raw, parsed, ImportRecordStatus.DUPLICATE,
                     existing, "FILE_ALREADY_SEEN", "This file row exists in another import attempt");
         }
         if (parsed.externalId() != null) {
@@ -489,15 +478,76 @@ public class CsvImportService {
 
     private BigDecimal parseDecimal(String value, ImportProfile profile) {
         String text = value.trim();
-        if (profile.getGroupingSeparator() != null) text = text.replace(profile.getGroupingSeparator(), "");
-        if (!".".equals(profile.getDecimalSeparator())) text = text.replace(profile.getDecimalSeparator(), ".");
+        if (text.isEmpty()) throw rowError("AMOUNT_INVALID", "Amount is not a valid decimal value");
+        String exponent = "";
+        int exponentAt = -1;
+        for (int i = 0; i < text.length(); i++) {
+            char current = text.charAt(i);
+            if (current == 'e' || current == 'E') {
+                if (exponentAt >= 0) throw rowError("AMOUNT_INVALID", "Amount has an invalid exponent");
+                exponentAt = i;
+            }
+        }
+        if (exponentAt >= 0) {
+            String exponentDigits = text.substring(exponentAt + 1);
+            if (!exponentDigits.matches("[+-]?[0-9]{1,3}")) {
+                throw rowError("AMOUNT_INVALID", "Amount has an invalid exponent");
+            }
+            exponent = "E" + exponentDigits;
+            text = text.substring(0, exponentAt);
+        }
+
+        String sign = "";
+        if (text.startsWith("-") || text.startsWith("+")) {
+            sign = text.substring(0, 1);
+            text = text.substring(1);
+        }
+        String decimalSeparator = profile.getDecimalSeparator();
+        int decimalAt = text.indexOf(decimalSeparator);
+        if (decimalAt >= 0 && text.indexOf(decimalSeparator, decimalAt + 1) >= 0) {
+            throw rowError("AMOUNT_INVALID", "Amount contains repeated decimal separators");
+        }
+        String integerPart = decimalAt < 0 ? text : text.substring(0, decimalAt);
+        String fractionPart = decimalAt < 0 ? "" : text.substring(decimalAt + 1);
+        if (integerPart.isEmpty() || (decimalAt >= 0 && fractionPart.isEmpty())) {
+            throw rowError("AMOUNT_INVALID", "Amount has an incomplete integer or decimal part");
+        }
+
+        String normalizedInteger = integerPart;
+        String groupingSeparator = profile.getGroupingSeparator();
+        if (groupingSeparator != null && integerPart.contains(groupingSeparator)) {
+            String[] groups = integerPart.split(java.util.regex.Pattern.quote(groupingSeparator), -1);
+            if (groups.length < 2 || !groups[0].matches("[0-9]{1,3}")) {
+                throw rowError("AMOUNT_INVALID", "Amount has malformed digit grouping");
+            }
+            for (int i = 1; i < groups.length; i++) {
+                if (!groups[i].matches("[0-9]{3}")) {
+                    throw rowError("AMOUNT_INVALID", "Amount has malformed digit grouping");
+                }
+            }
+            normalizedInteger = String.join("", groups);
+        } else if (!integerPart.matches("[0-9]+")) {
+            throw rowError("AMOUNT_INVALID", "Amount contains invalid characters");
+        }
+        if (decimalAt >= 0 && !fractionPart.matches("[0-9]+")) {
+            throw rowError("AMOUNT_INVALID", "Amount contains invalid fractional digits");
+        }
+
+        String normalized = sign + normalizedInteger + (decimalAt < 0 ? "" : "." + fractionPart) + exponent;
+        final BigDecimal amount;
         try {
-            BigDecimal amount = new BigDecimal(text);
-            if (amount.scale() > 4 || amount.precision() > 19) throw rowError("AMOUNT_PRECISION_INVALID", "Amount exceeds supported precision");
-            return amount;
+            amount = new BigDecimal(normalized);
         } catch (NumberFormatException exception) {
             throw rowError("AMOUNT_INVALID", "Amount is not a valid decimal value");
         }
+        long integerDigits = Math.max(0L, (long) amount.precision() - amount.scale());
+        if (amount.scale() > 4) {
+            throw rowError("AMOUNT_PRECISION_INVALID", "Amount exceeds the four decimal place limit");
+        }
+        if (integerDigits > 15) {
+            throw rowError("AMOUNT_INTEGER_DIGITS_EXCEEDED", "Amount exceeds the fifteen integer digit limit");
+        }
+        return amount;
     }
 
     private void validateHeaders(List<String> headers, ImportProfile profile) {
