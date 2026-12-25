@@ -23,6 +23,9 @@ import com.financialos.finance.MerchantRepository;
 import com.financialos.finance.FinancialTransactionRepository;
 import com.financialos.finance.TransactionPostingRepository;
 import com.financialos.finance.TransactionChangeAuditRepository;
+import com.financialos.importing.ImportBatchRepository;
+import com.financialos.importing.ImportProfileRepository;
+import com.financialos.importing.ImportRecordRepository;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 
 @SpringBootTest
@@ -39,9 +42,15 @@ class FoundationIntegrationTest {
     @Autowired FinancialTransactionRepository financialTransactions;
     @Autowired TransactionPostingRepository postings;
     @Autowired TransactionChangeAuditRepository transactionAudits;
+    @Autowired ImportRecordRepository importRecords;
+    @Autowired ImportBatchRepository importBatches;
+    @Autowired ImportProfileRepository importProfiles;
 
     @BeforeEach
     void clearDatabase() {
+        importRecords.deleteAll();
+        importBatches.deleteAll();
+        importProfiles.deleteAll();
         transactionAudits.deleteAll();
         postings.deleteAll();
         financialTransactions.deleteAll();

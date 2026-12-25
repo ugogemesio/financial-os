@@ -17,12 +17,20 @@
 - Auditoria de alteração manual de categoria, merchant e valor, preservando descrição e `original_amount`.
 - Testes de isolamento por household, transferências, cartão, reembolso, estorno, saldo e auditoria.
 
-## Sprint 2 — Importação CSV
+## Sprint 2 — Importação CSV (concluída)
 
 - Adicionar `ImportBatch`, `ImportRecord` e `ImportProfile`.
 - Implementar seleção e validação da conta no backend, mapeamento configurável de colunas, preview de amostras, cancelamento sem gravar transações, validação de datas/valores/sinais e deduplicação.
 - Preservar conteúdo bruto por registro e histórico de tentativas; suportar retomada/reprocessamento sem substituir correções manuais.
 - Testar arquivo repetido, ID externo conflitante, duplicidade provável, linha inválida, cancelamento e isolamento por household.
+
+### API CSV entregue
+
+- `POST /api/households/{householdId}/import-profiles` cria perfil; `GET` lista perfis.
+- `POST /api/households/{householdId}/imports/csv/preview?accountId={id}&profileId={id}` com multipart `file` registra tentativa e amostra, sem gerar transações.
+- `GET /api/households/{householdId}/imports/{batchId}` consulta resumo/amostra; `GET .../{batchId}/records` lista todas as linhas.
+- `POST .../{batchId}/confirm` confirma. Corpo opcional `{"includePossibleDuplicateRecordIds":["..."]}` importa explicitamente linhas sinalizadas. `POST .../{batchId}/cancel` cancela preview.
+- Linha normal de débito vira `EXPENSE`; crédito vira `INCOME`; em cartão, compra a débito vira `CARD_PURCHASE` e crédito exige revisão/vínculo futuro. Isso evita converter um crédito de cartão em receita sem contexto de estorno/reembolso.
 
 ## Sprint 3 — OFX, reconciliação e cartão
 

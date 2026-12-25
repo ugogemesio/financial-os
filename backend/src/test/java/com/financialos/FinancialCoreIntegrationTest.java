@@ -16,6 +16,9 @@ import com.financialos.finance.TransactionPostingRepository;
 import com.financialos.household.HouseholdMemberRepository;
 import com.financialos.household.HouseholdRepository;
 import com.financialos.identity.UserRepository;
+import com.financialos.importing.ImportBatchRepository;
+import com.financialos.importing.ImportProfileRepository;
+import com.financialos.importing.ImportRecordRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -41,9 +44,15 @@ class FinancialCoreIntegrationTest {
     @Autowired FinancialTransactionRepository transactions;
     @Autowired TransactionPostingRepository postings;
     @Autowired TransactionChangeAuditRepository audits;
+    @Autowired ImportRecordRepository importRecords;
+    @Autowired ImportBatchRepository importBatches;
+    @Autowired ImportProfileRepository importProfiles;
 
     @BeforeEach
     void clearDatabase() {
+        importRecords.deleteAll();
+        importBatches.deleteAll();
+        importProfiles.deleteAll();
         audits.deleteAll();
         postings.deleteAll();
         transactions.deleteAll();
