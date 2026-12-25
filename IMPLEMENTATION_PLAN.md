@@ -5,7 +5,7 @@
 - Sem serviços pagos; execução local com Docker Compose e PostgreSQL.
 - Spring Boot e Java 21. O host pode usar a imagem local `maven:3.9.11-eclipse-temurin-21-alpine` para testes.
 - Open Finance real será investigado à parte; sem contratação nesta fase.
-- React/TypeScript, Redis, Kafka, cloud, LLM e dashboard não fazem parte do escopo atual.
+- React/TypeScript, Redis, Kafka, cloud e LLM não fazem parte do escopo desta etapa.
 
 ## Sprint 1 — Financial Core (concluída)
 
@@ -41,6 +41,15 @@
 - Ciclo de cartão em `/api/households/{householdId}/card-statements`: criar fatura, associar compra no período e registrar pagamentos parciais/totais com transações `CARD_BILL_PAYMENT` do Financial Core.
 - Pareamento de contas próprias em `/api/households/{householdId}/transfer-matches`: heurística sugere, usuário confirma/rejeita; confirmação cria transferência interna e audita status das duas transações originais.
 - Migração Flyway aditiva V8; testes de integração da Sprint 3 e regressão da suíte anterior executados com `docker compose --profile test run --rm api-tests`.
+
+## Sprint 4 — Dashboard & Financial Insights API
+
+- API exclusivamente de leitura; sem duplicar estado financeiro nem expor entidades JPA.
+- Resumo e comparações por moeda; saldos calculados por conta; fluxo diário/semanal/mensal; últimos 12 meses com lacunas preenchidas; despesas agrupadas por categoria, incluindo `Sem categoria`.
+- Últimas transações paginadas com filtros; visão de cartões com statements e pagamentos; compromissos de statements a vencer e transações PENDING existentes.
+- Consultas SQL sempre filtradas por household. Agregações de receita/despesa operam em transações únicas, saldos operam em postings; nenhuma conversão cambial.
+- Índices parciais de consulta em V9/V10 para transações POSTED/PENDING por household e data, vencimentos de statements abertos e lookup de reversões.
+- Documentação detalhada em `DASHBOARD_API.md`.
 
 ## Critério de avanço
 
