@@ -66,6 +66,9 @@ class CsvImportIntegrationTest {
 
     @BeforeEach
     void clearDatabase() {
+        jdbc.update("delete from financial_transfer_match"); jdbc.update("delete from financial_reconciliation_item");
+        jdbc.update("delete from credit_card_statement_payment"); jdbc.update("delete from credit_card_statement_purchase");
+        jdbc.update("delete from credit_card_statement"); jdbc.update("delete from financial_snapshot");
         importRecords.deleteAll(); importBatches.deleteAll(); importProfiles.deleteAll();
         audits.deleteAll(); postings.deleteAll(); transactions.deleteAll(); merchants.deleteAll();
         categories.deleteAll(); accounts.deleteAll(); members.deleteAll(); users.deleteAll(); households.deleteAll();

@@ -86,12 +86,13 @@ public class CsvImportController {
 
     public record ConfirmRequest(Set<UUID> includePossibleDuplicateRecordIds) {}
     public record BatchResponse(UUID id, UUID accountId, UUID profileId, String fileName, String fileSha256,
-            String parserVersion, ImportBatchStatus status, int totalRows, int importedRows,
+            String parserVersion, ImportFormat format, ImportBatchStatus status, int totalRows, int importedRows,
             int duplicateRows, int invalidRows, Instant createdAt, Instant confirmedAt,
             List<RecordResponse> sample) {
         static BatchResponse from(ImportBatch batch, List<ImportRecord> records) {
-            return new BatchResponse(batch.getId(), batch.getAccount().getId(), batch.getProfile().getId(),
-                    batch.getFileName(), batch.getFileSha256(), batch.getParserVersion(), batch.getStatus(),
+            return new BatchResponse(batch.getId(), batch.getAccount().getId(),
+                    batch.getProfile() == null ? null : batch.getProfile().getId(),
+                    batch.getFileName(), batch.getFileSha256(), batch.getParserVersion(), batch.getFormat(), batch.getStatus(),
                     batch.getTotalRows(), batch.getImportedRows(), batch.getDuplicateRows(), batch.getInvalidRows(),
                     batch.getCreatedAt(), batch.getConfirmedAt(), records.stream().map(RecordResponse::from).toList());
         }

@@ -13,6 +13,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import java.math.BigDecimal;
 import java.util.UUID;
 
 @Entity
@@ -26,8 +27,8 @@ public class ImportBatch {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "account_id", nullable = false)
     private FinancialAccount account;
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "profile_id", nullable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "profile_id")
     private ImportProfile profile;
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "uploaded_by", nullable = false)
@@ -38,6 +39,13 @@ public class ImportBatch {
     private String fileSha256;
     @Column(name = "parser_version", nullable = false, length = 32)
     private String parserVersion;
+    @Enumerated(EnumType.STRING)
+    @Column(name = "import_format", nullable = false, length = 8)
+    private ImportFormat format;
+    @Column(name = "snapshot_balance", precision = 19, scale = 4)
+    private BigDecimal snapshotBalance;
+    @Column(name = "snapshot_observed_at")
+    private Instant snapshotObservedAt;
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 24)
     private ImportBatchStatus status;
@@ -58,6 +66,13 @@ public class ImportBatch {
 
     public ImportBatch(Household household, FinancialAccount account, ImportProfile profile,
             User uploadedBy, String fileName, String fileSha256, String parserVersion) {
+        this(household, account, profile, uploadedBy, fileName, fileSha256, parserVersion,
+                ImportFormat.CSV, null, null);
+    }
+
+    public ImportBatch(Household household, FinancialAccount account, ImportProfile profile,
+            User uploadedBy, String fileName, String fileSha256, String parserVersion,
+            ImportFormat format, BigDecimal snapshotBalance, Instant snapshotObservedAt) {
         this.id = UUID.randomUUID();
         this.household = household;
         this.account = account;
@@ -66,6 +81,9 @@ public class ImportBatch {
         this.fileName = fileName;
         this.fileSha256 = fileSha256;
         this.parserVersion = parserVersion;
+        this.format = format;
+        this.snapshotBalance = snapshotBalance;
+        this.snapshotObservedAt = snapshotObservedAt;
         this.status = ImportBatchStatus.PREVIEWED;
         this.createdAt = Instant.now();
     }
@@ -86,6 +104,10 @@ public class ImportBatch {
     }
 
     public void cancel() { this.status = ImportBatchStatus.CANCELLED; }
+    public void captureSnapshotBalance(BigDecimal balance, Instant observedAt) {
+        this.snapshotBalance = balance;
+        this.snapshotObservedAt = observedAt;
+    }
 
     public UUID getId() { return id; }
     public Household getHousehold() { return household; }
@@ -95,6 +117,9 @@ public class ImportBatch {
     public String getFileName() { return fileName; }
     public String getFileSha256() { return fileSha256; }
     public String getParserVersion() { return parserVersion; }
+    public ImportFormat getFormat() { return format; }
+    public BigDecimal getSnapshotBalance() { return snapshotBalance; }
+    public Instant getSnapshotObservedAt() { return snapshotObservedAt; }
     public ImportBatchStatus getStatus() { return status; }
     public int getTotalRows() { return totalRows; }
     public int getImportedRows() { return importedRows; }

@@ -23,4 +23,11 @@ public interface FinancialAccountRepository extends JpaRepository<FinancialAccou
             "and p.transaction.status = com.financialos.finance.TransactionStatus.POSTED")
     java.math.BigDecimal sumPostedBalanceDeltas(@Param("householdId") UUID householdId,
             @Param("accountId") UUID accountId);
+
+    @Query("select coalesce(sum(p.balanceDelta), 0) from TransactionPosting p " +
+            "where p.household.id = :householdId and p.account.id = :accountId " +
+            "and p.transaction.status = com.financialos.finance.TransactionStatus.POSTED " +
+            "and p.transaction.transactionDate <= :asOfDate")
+    java.math.BigDecimal sumPostedBalanceDeltasThroughDate(@Param("householdId") UUID householdId,
+            @Param("accountId") UUID accountId, @Param("asOfDate") java.time.LocalDate asOfDate);
 }
