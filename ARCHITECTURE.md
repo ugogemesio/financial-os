@@ -47,7 +47,7 @@ Snapshots são observações imutáveis e idempotentes. A conciliação calcula 
 
 Faturas de cartão guardam ciclo, fechamento, vencimento e saldo declarado; vínculos com compras e pagamentos são referências administrativas e não criam postings por si. Pagamentos parciais/totais criam `CARD_BILL_PAYMENT` no Financial Core e reduzem banco e saldo devedor do cartão, sem repetir despesa da compra. Sugestões de transferência própria são heurísticas locais; somente confirmação do usuário substitui transações de entrada/saída por um `INTERNAL_TRANSFER`, mantendo o efeito de saldo e auditando o status das transações substituídas.
 
-O dashboard é uma API de leitura, sem novas entidades de estado. Agregações financeiras consultam `financial_transaction` (uma linha por evento) e usam SQL por household/moeda; postings só são usados para saldo por conta. Valores de moedas distintas permanecem separados. A lista paginada de movimentações usa filtros SQL e ordenação por campos permitidos, sem carregar todas as transações em memória.
+O dashboard é uma API de leitura, sem novas entidades de estado. Agregações financeiras consultam `financial_transaction` (uma linha por evento) e usam SQL por household/moeda; postings só são usados para saldo por conta. Valores de moedas distintas permanecem separados. A lista paginada de movimentações usa filtros SQL e ordenação por campos permitidos, sem carregar todas as transações em memória. Compromissos pendentes são classificados como `UPCOMING` ou `OVERDUE`; faturas não pagas mantêm `valueClass=COMMITMENT` e `state=COMMITMENT`. O endpoint não trunca pendências em um limite fixo, evitando ocultar vencidos ou futuros.
 
 ## Persistência e valores
 

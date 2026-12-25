@@ -94,6 +94,8 @@ class DashboardIntegrationTest {
    .andExpect(status().isOk()).andExpect(jsonPath("$.grouping").value("WEEKLY"));
   mvc.perform(get(path(u,"/dashboard/cash-flow")).param("startDate","2026-12-01").param("endDate","2026-12-31").param("grouping","MONTHLY").session(u.session()))
    .andExpect(status().isOk()).andExpect(jsonPath("$.intervals.length()").value(1)).andExpect(jsonPath("$.intervals[0].netResult").value(140.0));
+  mvc.perform(get(path(u,"/dashboard/recent-transactions")).param("type","INTERNAL_TRANSFER").session(u.session()))
+   .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1));
  }
 
  @Test void monthlyEvolutionIncludesZeroMonthsAndCategoriesDoNotMultiplyPostings() throws Exception {
@@ -133,9 +135,63 @@ class DashboardIntegrationTest {
    .andExpect(jsonPath("$[0].closedStatements[0].paidAmount").value(40.0)).andExpect(jsonPath("$[0].closedStatements[0].remaining").value(60.0));
   mvc.perform(get(path(u,"/dashboard/upcoming")).session(u.session())).andExpect(status().isOk()).andExpect(jsonPath("$.obligations.length()").value(2))
    .andExpect(jsonPath("$.obligations[0].kind").value("PENDING_TRANSACTION")).andExpect(jsonPath("$.obligations[0].valueClass").value("PENDING"))
-   .andExpect(jsonPath("$.obligations[1].kind").value("CREDIT_CARD_STATEMENT")).andExpect(jsonPath("$.obligations[1].amount").value(60.0));
+   .andExpect(jsonPath("$.obligations[0].state").value("UPCOMING"))
+   .andExpect(jsonPath("$.obligations[1].kind").value("CREDIT_CARD_STATEMENT")).andExpect(jsonPath("$.obligations[1].amount").value(60.0))
+   .andExpect(jsonPath("$.obligations[1].state").value("COMMITMENT"));
   mvc.perform(get(path(u,"/dashboard/summary")).param("startDate",today.minusDays(5).toString()).param("endDate",today.toString()).session(u.session()))
    .andExpect(status().isOk()).andExpect(jsonPath("$.byCurrency[0].realizedExpenses").value(100.0)).andExpect(jsonPath("$.byCurrency[0].cardDebt").value(60.0));
+ }
+
+ @Test void upcomingKeepsOverdueAndFuturePendingBeyondTwoHundredWithoutLeakingHouseholds() throws Exception {
+  UserHousehold u=user("dash-upcoming-limit@example.local"),other=user("dash-upcoming-foreign@example.local");
+  String a=account(u,"CURRENT","0","BRL"),foreign=account(other,"CURRENT","0","BRL");LocalDate today=LocalDate.now(ZoneId.of("America/Sao_Paulo"));
+  pendingExpense(u,a,today.minusDays(1),"Overdue",11);
+  for(int i=0;i<204;i++)pendingExpense(u,a,today.plusDays(1+(i%4)),"Pending "+i,10+i);
+  pendingExpense(u,a,today,"Today",19);pendingExpense(other,foreign,today.plusDays(1),"Foreign",999);
+  MvcResult result=mvc.perform(get(path(u,"/dashboard/upcoming")).session(u.session())).andExpect(status().isOk()).andReturn();
+  java.util.List<java.util.Map<String,Object>> obligations=com.jayway.jsonpath.JsonPath.read(result.getResponse().getContentAsString(),"$.obligations");
+  org.junit.jupiter.api.Assertions.assertEquals(206,obligations.size());
+  org.junit.jupiter.api.Assertions.assertEquals("OVERDUE",obligations.get(0).get("state"));
+  org.junit.jupiter.api.Assertions.assertEquals(today.minusDays(1).toString(),obligations.get(0).get("dueDate"));
+  org.junit.jupiter.api.Assertions.assertEquals("UPCOMING",obligations.get(1).get("state"));
+  org.junit.jupiter.api.Assertions.assertTrue(obligations.stream().noneMatch(o->"Foreign".equals(o.get("description"))));
+  org.junit.jupiter.api.Assertions.assertTrue(obligations.stream().anyMatch(o->"Today".equals(o.get("description"))&&"UPCOMING".equals(o.get("state"))));
+ }
+
+ @Test void recentTransactionsFilterSortAndPaginateStablyAcrossMonthAndYearBoundaries() throws Exception {
+  UserHousehold u=user("dash-recent-sort@example.local"),other=user("dash-recent-sort-foreign@example.local");
+  String a=account(u,"CURRENT","0","BRL"),b=account(u,"SAVINGS","0","BRL"),foreign=account(other,"CURRENT","0","BRL");
+  String cat=category(u,"Boundary","EXPENSE");
+  transaction(u,a,"EXPENSE","30","-30","2026-12-31",cat,null);
+  transaction(u,a,"EXPENSE","10","-10","2027-01-01",cat,null);
+  transaction(u,b,"INCOME","20","20","2027-01-01",null,null);
+  transaction(other,foreign,"EXPENSE","999","-999","2027-01-01",null,null);
+  mvc.perform(get(path(u,"/dashboard/recent-transactions")).param("accountId",a).param("type","EXPENSE").param("startDate","2026-12-31").param("endDate","2027-01-01").param("sort","amount").param("direction","asc").session(u.session()))
+   .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(2)).andExpect(jsonPath("$.items[0].amount").value(10.0)).andExpect(jsonPath("$.items[1].amount").value(30.0));
+  mvc.perform(get(path(u,"/dashboard/recent-transactions")).param("accountId",a).param("type","EXPENSE").param("startDate","2026-12-31").param("endDate","2027-01-01").param("sort","amount").param("direction","desc").param("page","0").param("size","1").session(u.session()))
+   .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(1)).andExpect(jsonPath("$.items[0].amount").value(30.0));
+  String first=json(mvc.perform(get(path(u,"/dashboard/recent-transactions")).param("accountId",a).param("type","EXPENSE").param("sort","amount").param("direction","desc").param("page","0").param("size","1").session(u.session())).andExpect(status().isOk()).andReturn(),"$.items[0].id");
+  String repeat=json(mvc.perform(get(path(u,"/dashboard/recent-transactions")).param("accountId",a).param("type","EXPENSE").param("sort","amount").param("direction","desc").param("page","0").param("size","1").session(u.session())).andExpect(status().isOk()).andReturn(),"$.items[0].id");
+  org.junit.jupiter.api.Assertions.assertEquals(first,repeat);
+  mvc.perform(get(path(u,"/dashboard/recent-transactions")).param("accountId",b).param("type","INCOME").session(u.session())).andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1)).andExpect(jsonPath("$.items[0].amount").value(20.0));
+  mvc.perform(get(path(u,"/dashboard/recent-transactions")).param("accountId",foreign).session(u.session())).andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+ }
+
+ @Test void refundsAndReversalsOffsetExpenseOnceAndClosedCardsWithDebtRemainVisible() throws Exception {
+  UserHousehold u=user("dash-refund-closed@example.local"),other=user("dash-refund-closed-foreign@example.local");
+  String bank=account(u,"CURRENT","0","BRL"),card=account(u,"CREDIT_CARD","0","BRL"),foreignCard=account(other,"CREDIT_CARD","0","BRL");
+  String cat=category(u,"Expense","EXPENSE"),foreignCat=category(other,"Expense","EXPENSE");LocalDate today=LocalDate.now(ZoneId.of("America/Sao_Paulo"));
+  String refunded=transaction(u,bank,"EXPENSE","40","-40",today.toString(),cat,null);
+  transaction(u,bank,"REFUND","10","10",today.toString(),cat,refunded);
+  String reversed=transaction(u,bank,"EXPENSE","20","-20",today.toString(),cat,null);
+  transaction(u,bank,"REVERSAL","20","20",today.toString(),cat,reversed);
+  transaction(u,card,"CARD_PURCHASE","75","75",today.toString(),cat,null);
+  transaction(other,foreignCard,"CARD_PURCHASE","999","999",today.toString(),foreignCat,null);
+  jdbc.update("update financial_account set status='CLOSED' where id=?",UUID.fromString(card));
+  mvc.perform(get(path(u,"/dashboard/summary")).param("startDate",today.toString()).param("endDate",today.toString()).session(u.session()))
+   .andExpect(status().isOk()).andExpect(jsonPath("$.byCurrency[0].realizedExpenses").value(105.0)).andExpect(jsonPath("$.byCurrency[0].cardDebt").value(75.0));
+  mvc.perform(get(path(u,"/dashboard/credit-cards")).session(u.session())).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
+   .andExpect(jsonPath("$[0].accountStatus").value("CLOSED")).andExpect(jsonPath("$[0].currentDebt").value(75.0));
  }
 
  private UserHousehold user(String email)throws Exception{mvc.perform(post("/api/auth/register").with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"email\":\""+email+"\",\"password\":\"local-password-123\",\"householdName\":\"Casa\"}")).andExpect(status().isCreated());MvcResult login=mvc.perform(post("/api/auth/login").with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"email\":\""+email+"\",\"password\":\"local-password-123\"}")).andExpect(status().isOk()).andReturn();MockHttpSession session=(MockHttpSession)login.getRequest().getSession(false);MvcResult hh=mvc.perform(get("/api/households").session(session)).andReturn();return new UserHousehold(com.jayway.jsonpath.JsonPath.read(hh.getResponse().getContentAsString(),"$[0].id"),session);}

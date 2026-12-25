@@ -127,7 +127,7 @@ public class DashboardReadRepository {
                    t.status,t.amount,t.currency
             FROM financial_transaction t JOIN financial_account a ON a.household_id=t.household_id AND a.id=t.account_id
             WHERE t.household_id=:householdId AND t.status='PENDING'
-            ORDER BY t.transaction_date,t.created_at LIMIT 200
+            ORDER BY t.transaction_date,t.created_at,t.id
             """,Map.of("householdId",householdId),(rs,row)->new UpcomingPending(
                 rs.getObject("id",UUID.class),rs.getObject("account_id",UUID.class),rs.getString("account_name"),
                 rs.getObject("transaction_date",LocalDate.class),rs.getString("description_original"),rs.getString("transaction_type"),

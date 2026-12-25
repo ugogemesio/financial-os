@@ -46,7 +46,7 @@
 
 - API exclusivamente de leitura; sem duplicar estado financeiro nem expor entidades JPA.
 - Resumo e comparações por moeda; saldos calculados por conta; fluxo diário/semanal/mensal; últimos 12 meses com lacunas preenchidas; despesas agrupadas por categoria, incluindo `Sem categoria`.
-- Últimas transações paginadas com filtros; visão de cartões com statements e pagamentos; compromissos de statements a vencer e transações PENDING existentes.
+- Últimas transações paginadas com filtros; visão de cartões com statements e pagamentos; compromissos de statements a vencer e transações PENDING existentes, classificadas por `state=UPCOMING|OVERDUE|COMMITMENT` e `valueClass=PENDING|COMMITMENT`, sem truncamento fixo de linhas.
 - Consultas SQL sempre filtradas por household. Agregações de receita/despesa operam em transações únicas, saldos operam em postings; nenhuma conversão cambial.
 - Índices parciais de consulta em V9/V10 para transações POSTED/PENDING por household e data, vencimentos de statements abertos e lookup de reversões.
 - Documentação detalhada em `DASHBOARD_API.md`.

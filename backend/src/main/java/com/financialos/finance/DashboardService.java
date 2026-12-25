@@ -118,9 +118,10 @@ public class DashboardService {
     @Transactional(readOnly=true)
     public Upcoming upcoming(UUID householdId){LocalDate today=today();List<UpcomingObligation> obligations=new ArrayList<>();
         for(var s:read.statementBalances(householdId))if(!s.dueDate().isBefore(today)&&s.remaining().signum()>0)obligations.add(new UpcomingObligation(
-                "CREDIT_CARD_STATEMENT",s.statementId(),"Fatura de cartão",s.accountId(),s.dueDate(),s.currency(),s.remaining(),s.status(),null,"COMMITMENT"));
-        for(var t:read.pendingTransactions(householdId))obligations.add(new UpcomingObligation("PENDING_TRANSACTION",t.id(),t.description(),t.accountId(),t.date(),t.currency(),t.amount(),t.status(),t.type(),"PENDING"));
-        obligations.sort(Comparator.comparing(UpcomingObligation::dueDate).thenComparing(UpcomingObligation::kind));
+                "CREDIT_CARD_STATEMENT",s.statementId(),"Fatura de cartão",s.accountId(),s.dueDate(),s.currency(),s.remaining(),s.status(),null,"COMMITMENT","COMMITMENT"));
+        for(var t:read.pendingTransactions(householdId))obligations.add(new UpcomingObligation("PENDING_TRANSACTION",t.id(),t.description(),t.accountId(),t.date(),t.currency(),t.amount(),t.status(),t.type(),"PENDING",
+                t.date().isBefore(today)?"OVERDUE":"UPCOMING"));
+        obligations.sort(Comparator.comparing(UpcomingObligation::dueDate).thenComparing(UpcomingObligation::kind).thenComparing(UpcomingObligation::id));
         return new Upcoming(today,obligations);
     }
 
@@ -143,5 +144,5 @@ public class DashboardService {
     public record StatementSummary(UUID id,LocalDate periodStart,LocalDate periodEnd,LocalDate closingDate,LocalDate dueDate,String currency,BigDecimal statementBalance,BigDecimal paidAmount,BigDecimal remaining,String status){}
     public record CreditCardSummary(UUID accountId,String name,String institutionName,String currency,String accountStatus,BigDecimal signedCalculatedBalance,BigDecimal currentDebt,BigDecimal unbilledBalanceEstimate,List<StatementSummary> closedStatements,BigDecimal upcomingStatementsRemaining){}
     public record Upcoming(LocalDate asOfDate,List<UpcomingObligation> obligations){}
-    public record UpcomingObligation(String kind,UUID id,String description,UUID accountId,LocalDate dueDate,String currency,BigDecimal amount,String status,String transactionType,String valueClass){}
+    public record UpcomingObligation(String kind,UUID id,String description,UUID accountId,LocalDate dueDate,String currency,BigDecimal amount,String status,String transactionType,String valueClass,String state){}
 }

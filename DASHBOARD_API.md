@@ -68,7 +68,13 @@ Returns each credit-card account (including inactive/closed cards) with signed c
 
 ### `GET /upcoming`
 
-Returns obligations already represented in the domain: card statements with a positive remaining balance due today or later (`valueClass=COMMITMENT`) and existing `PENDING` transactions (`valueClass=PENDING`, with their transaction type). There are no recurring or forecasted amounts. Pending transaction results are capped at the earliest 200 records. Posted movements are not repeated here.
+Returns obligations already represented in the domain: card statements with a positive remaining balance due today or later (`valueClass=COMMITMENT`, `state=COMMITMENT`) and every existing `PENDING` transaction (`valueClass=PENDING`, with its transaction type). A pending transaction dated today or later has `state=UPCOMING`; one dated before today has `state=OVERDUE`. Results are sorted by due date, kind and ID. There is no fixed row limit, so overdue items and future commitments cannot hide one another. There are no recurring or forecasted amounts. Posted movements are not repeated here.
+
+## Avaliação das consultas
+
+Foi executado `EXPLAIN (ANALYZE, BUFFERS)` no PostgreSQL 17 local com dados temporários e revertidos ao fim da transação: 20.001 transações POSTED base, 500 REVERSAL e 250 PENDING em um household. O agregado recursivo retornou em aproximadamente 21,7 ms, lendo 838 buffers já em cache. O plano usou `ix_financial_transaction_posted_reversal_target` na expansão da CTE. A consulta de pendências usou `ix_financial_transaction_pending_household_date`, percorreu 250 linhas e ordenou por data, criação e ID em cerca de 0,2 ms.
+
+O índice POSTED de V9 não foi escolhido nesse plano: o filtro de período é aplicado depois da CTE para preservar reversões cuja transação referenciada pode estar fora do período, e a leitura de grande parte do household favoreceu scan sequencial. Nesse volume local não houve custo mensurável que justifique mudar a CTE e arriscar a semântica de estornos. O resumo executa agregados separados para o período atual e o anterior; os endpoints não fazem consultas por conta/categoria individual. `upcoming` retorna todas as pendências sem limite fixo para não omitir vencidos ou futuros; households com volumes muito grandes podem futuramente precisar de paginação explícita.
 
 ## Authentication and errors
 
