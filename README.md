@@ -4,7 +4,7 @@ Plataforma de inteligência financeira pessoal, com arquitetura modular, isolame
 
 ## Estado atual
 
-Fundação Fase 1: Spring Boot 3.4, Java 21, PostgreSQL, Flyway, autenticação local e testes de integração. O host tem Java 17, mas Docker executa build e aplicação com Java 21; não é necessário instalar Java para o fluxo via Compose.
+Sprints 1–4 concluídas: Financial Core, importação CSV/OFX, reconciliação e Dashboard API. O PR #5 corrigiu compromissos vencidos e estabilidade de paginação. O projeto continua local, com Java 21, Spring Boot 3.4, PostgreSQL e Flyway. O M1 de validação dos dados Pluggy não está concluído; ainda não existe integração Pluggy com o Financial Core nem frontend.
 
 ## Executar
 
@@ -24,6 +24,7 @@ Para executar testes automatizados sem instalar Java no host, use `docker compos
 
 ## Documentação
 
+- [Roadmap](ROADMAP.md)
 - [Arquitetura](ARCHITECTURE.md)
 - [Modelo de domínio](DOMAIN_MODEL.md)
 - [Plano de implementação](IMPLEMENTATION_PLAN.md)
