@@ -2,6 +2,7 @@ package com.financialos.finance;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
@@ -128,7 +129,8 @@ public class DashboardService {
 
     private Period period(LocalDate start,LocalDate end){LocalDate today=today();LocalDate actualEnd=end==null?today:end;LocalDate actualStart=start==null?(end==null?today.withDayOfMonth(1):actualEnd.withDayOfMonth(1)):start;
         if(actualStart.isAfter(actualEnd))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"startDate must be on or before endDate");return new Period(actualStart,actualEnd);}
-    private LocalDate today(){return LocalDate.now(BUSINESS_ZONE);}
+    private LocalDate today(){return businessDate(Instant.now());}
+    static LocalDate businessDate(Instant instant){return instant.atZone(BUSINESS_ZONE).toLocalDate();}
     private record Period(LocalDate start,LocalDate end){}
 
     public enum CashFlowGrouping { DAILY,WEEKLY,MONTHLY }
