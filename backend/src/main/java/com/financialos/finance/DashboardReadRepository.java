@@ -152,7 +152,7 @@ public class DashboardReadRepository {
         List<RecentTransaction> rows=jdbc.query("""
             SELECT t.id,t.description_original,m.name AS merchant_name,c.name AS category_name,t.category_id,t.account_id,
                    a.custom_name AS account_name,t.amount,t.currency,t.transaction_date,t.transaction_type,t.status
-            """+base+where+" ORDER BY "+order+" "+dir+",t.created_at DESC LIMIT :limit OFFSET :offset",p,(rs,row)->new RecentTransaction(
+            """+base+where+" ORDER BY "+order+" "+dir+",t.created_at DESC,t.id ASC LIMIT :limit OFFSET :offset",p,(rs,row)->new RecentTransaction(
                 rs.getObject("id",UUID.class),rs.getString("description_original"),rs.getString("merchant_name"),rs.getString("category_name"),
                 rs.getObject("category_id",UUID.class),rs.getObject("account_id",UUID.class),rs.getString("account_name"),rs.getBigDecimal("amount"),
                 rs.getString("currency"),rs.getObject("transaction_date",LocalDate.class),rs.getString("transaction_type"),rs.getString("status")));

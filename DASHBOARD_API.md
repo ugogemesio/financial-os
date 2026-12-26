@@ -60,7 +60,7 @@ Optional: `startDate`, `endDate`. Returns category ID (null for `Sem categoria`)
 
 ### `GET /recent-transactions`
 
-Optional filters: `accountId`, `categoryId`, `type`, inclusive `startDate`/`endDate`; pagination `page` (default 0), `size` (default 20, maximum 100); `sort=date|amount` (default `date`), `direction=asc|desc` (default `desc`). Invalid pagination/sort or reversed dates return 400. Response has `items`, `page`, `size`, `totalElements` and `totalPages`. Items include transaction ID, original description, merchant/category, account, amount, currency, date, type and status.
+Optional filters: `accountId`, `categoryId`, `type`, inclusive `startDate`/`endDate`; pagination `page` (default 0), `size` (default 20, maximum 100); `sort=date|amount` (default `date`), `direction=asc|desc` (default `desc`). Invalid pagination/sort or reversed dates return 400. Response has `items`, `page`, `size`, `totalElements` and `totalPages`. Items include transaction ID, original description, merchant/category, account, amount, currency, date, type and status. The selected sort field is followed by `created_at DESC` and transaction ID ascending to keep page boundaries stable when primary sort values and timestamps tie.
 
 ### `GET /credit-cards`
 
@@ -68,7 +68,7 @@ Returns each credit-card account (including inactive/closed cards) with signed c
 
 ### `GET /upcoming`
 
-Returns obligations already represented in the domain: card statements with a positive remaining balance due today or later (`valueClass=COMMITMENT`, `state=COMMITMENT`) and every existing `PENDING` transaction (`valueClass=PENDING`, with its transaction type). A pending transaction dated today or later has `state=UPCOMING`; one dated before today has `state=OVERDUE`. Results are sorted by due date, kind and ID. There is no fixed row limit, so overdue items and future commitments cannot hide one another. There are no recurring or forecasted amounts. Posted movements are not repeated here.
+Returns obligations already represented in the domain: unpaid or partially paid card statements with a positive remaining balance are returned regardless of whether their due date is past or future. A statement due before today has `state=OVERDUE`; one due today or later has `state=COMMITMENT`. All statements keep `valueClass=COMMITMENT`, and `amount` is the remaining balance after payments. Paid statements and statements with no remaining balance are excluded. Every existing `PENDING` transaction is also returned (`valueClass=PENDING`, with its transaction type); a pending transaction dated today or later has `state=UPCOMING`, and one dated before today has `state=OVERDUE`. Results are sorted by due date, kind and ID. There is no fixed row limit, so overdue items and future commitments cannot hide one another. There are no recurring or forecasted amounts. Posted movements are not repeated here.
 
 ## Avaliação das consultas
 

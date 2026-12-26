@@ -2,6 +2,7 @@ package com.financialos.finance;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
@@ -117,8 +118,9 @@ public class DashboardService {
 
     @Transactional(readOnly=true)
     public Upcoming upcoming(UUID householdId){LocalDate today=today();List<UpcomingObligation> obligations=new ArrayList<>();
-        for(var s:read.statementBalances(householdId))if(!s.dueDate().isBefore(today)&&s.remaining().signum()>0)obligations.add(new UpcomingObligation(
-                "CREDIT_CARD_STATEMENT",s.statementId(),"Fatura de cartão",s.accountId(),s.dueDate(),s.currency(),s.remaining(),s.status(),null,"COMMITMENT","COMMITMENT"));
+        for(var s:read.statementBalances(householdId))if(!"PAID".equals(s.status())&&s.remaining().signum()>0)obligations.add(new UpcomingObligation(
+                "CREDIT_CARD_STATEMENT",s.statementId(),"Fatura de cartão",s.accountId(),s.dueDate(),s.currency(),s.remaining(),s.status(),null,"COMMITMENT",
+                s.dueDate().isBefore(today)?"OVERDUE":"COMMITMENT"));
         for(var t:read.pendingTransactions(householdId))obligations.add(new UpcomingObligation("PENDING_TRANSACTION",t.id(),t.description(),t.accountId(),t.date(),t.currency(),t.amount(),t.status(),t.type(),"PENDING",
                 t.date().isBefore(today)?"OVERDUE":"UPCOMING"));
         obligations.sort(Comparator.comparing(UpcomingObligation::dueDate).thenComparing(UpcomingObligation::kind).thenComparing(UpcomingObligation::id));
@@ -127,7 +129,8 @@ public class DashboardService {
 
     private Period period(LocalDate start,LocalDate end){LocalDate today=today();LocalDate actualEnd=end==null?today:end;LocalDate actualStart=start==null?(end==null?today.withDayOfMonth(1):actualEnd.withDayOfMonth(1)):start;
         if(actualStart.isAfter(actualEnd))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"startDate must be on or before endDate");return new Period(actualStart,actualEnd);}
-    private LocalDate today(){return LocalDate.now(BUSINESS_ZONE);}
+    private LocalDate today(){return businessDate(Instant.now());}
+    static LocalDate businessDate(Instant instant){return instant.atZone(BUSINESS_ZONE).toLocalDate();}
     private record Period(LocalDate start,LocalDate end){}
 
     public enum CashFlowGrouping { DAILY,WEEKLY,MONTHLY }
