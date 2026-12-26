@@ -74,3 +74,13 @@ Os valores usam `NUMERIC(19,4)`. O valor da transação é positivo. O sinal do 
 - `financial_transfer_match` guarda sugestões, confiança, decisão e transferência substituta. A confirmação exige sessão autorizada, invalida com trilha auditável a saída/entrada anteriores e cria uma transferência interna equivalente; só transações POSTED de despesa/receita, mesmo valor/moeda, contas distintas e intervalo máximo de 3 dias são candidatas. A sugestão usa descrição como sinal adicional e nunca confirma automaticamente.
 
 Parcelamentos e recorrências futuros serão compromissos previstos separados de `financial_transaction` realizado. Orçamentos usarão categorias; Open Finance poderá fornecer novas origens sem alterar contabilização do domínio.
+
+## Dashboard e insights (Sprint 4)
+
+A Sprint 4 não cria modelo financeiro paralelo. Os resultados são leituras derivadas das contas, transações POSTED, postings POSTED, categorias, statements e transações PENDING já existentes. Saldos por conta são saldo inicial mais postings até agora; dados calculados não são persistidos.
+
+Receita e despesa são agregadas uma vez por transação e moeda, sem juntar transações a postings de múltiplas contas. `INCOME` e estorno de renda definem receita líquida. `EXPENSE`, `CARD_PURCHASE`, `FEE` e `CASH_WITHDRAWAL` definem despesa; `REFUND` e estorno reduzem/retificam seu evento referenciado. `INTERNAL_TRANSFER` e `CARD_BILL_PAYMENT` são excluídos dos resultados e fluxo de caixa. Entradas sem categoria ficam no grupo `Sem categoria`; transações de renda não entram no relatório de despesas por categoria.
+
+As contas de uma mesma moeda podem ser agregadas. Valores em moedas diferentes não são somados nem convertidos. O resumo separa saldo de contas não cartão não fechadas, dívida de cartão (incluindo eventual saldo devido em cartão fechado) e posição financeira; saldo negativo em cartão representa crédito a favor. Statements existentes mostram valor declarado, valor pago e restante. Como o domínio ainda não tem statement aberto, o painel apresenta `unbilledBalanceEstimate`: saldo devedor atual menos faturas fechadas ainda em aberto, limitado a zero, como estimativa identificada e não obrigação confirmada.
+
+Evolução mensal sempre retorna 12 meses até o mês atual por moeda conhecida, preenchendo períodos sem eventos com zero. Percentual de comparação é `null` quando o resultado líquido de referência é zero. Datas de transação são comparadas como datas de calendário; filtros `startDate` e `endDate` são inclusivos. O período padrão é o mês calendário atual até hoje em `America/Sao_Paulo`.
