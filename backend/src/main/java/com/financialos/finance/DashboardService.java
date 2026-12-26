@@ -117,8 +117,9 @@ public class DashboardService {
 
     @Transactional(readOnly=true)
     public Upcoming upcoming(UUID householdId){LocalDate today=today();List<UpcomingObligation> obligations=new ArrayList<>();
-        for(var s:read.statementBalances(householdId))if(!s.dueDate().isBefore(today)&&s.remaining().signum()>0)obligations.add(new UpcomingObligation(
-                "CREDIT_CARD_STATEMENT",s.statementId(),"Fatura de cartão",s.accountId(),s.dueDate(),s.currency(),s.remaining(),s.status(),null,"COMMITMENT","COMMITMENT"));
+        for(var s:read.statementBalances(householdId))if(!"PAID".equals(s.status())&&s.remaining().signum()>0)obligations.add(new UpcomingObligation(
+                "CREDIT_CARD_STATEMENT",s.statementId(),"Fatura de cartão",s.accountId(),s.dueDate(),s.currency(),s.remaining(),s.status(),null,"COMMITMENT",
+                s.dueDate().isBefore(today)?"OVERDUE":"COMMITMENT"));
         for(var t:read.pendingTransactions(householdId))obligations.add(new UpcomingObligation("PENDING_TRANSACTION",t.id(),t.description(),t.accountId(),t.date(),t.currency(),t.amount(),t.status(),t.type(),"PENDING",
                 t.date().isBefore(today)?"OVERDUE":"UPCOMING"));
         obligations.sort(Comparator.comparing(UpcomingObligation::dueDate).thenComparing(UpcomingObligation::kind).thenComparing(UpcomingObligation::id));

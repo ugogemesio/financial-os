@@ -158,6 +158,73 @@ class DashboardIntegrationTest {
   org.junit.jupiter.api.Assertions.assertTrue(obligations.stream().anyMatch(o->"Today".equals(o.get("description"))&&"UPCOMING".equals(o.get("state"))));
  }
 
+ @Test void upcomingIncludesUnpaidAndPartiallyPaidOverdueStatementsButNotPaidOrForeignStatements() throws Exception {
+  UserHousehold u=user("dash-statement-due@example.local"),other=user("dash-statement-foreign@example.local");
+  String bank=account(u,"CURRENT","500","BRL"),card=account(u,"CREDIT_CARD","0","BRL"),foreignCard=account(other,"CREDIT_CARD","0","BRL");
+  LocalDate today=LocalDate.now(ZoneId.of("America/Sao_Paulo"));
+  String overdue=statement(u,card,today.minusDays(4),100),partial=statement(u,card,today.minusDays(3),100);
+  String paid=statement(u,card,today.minusDays(2),100),dueToday=statement(u,card,today,50),future=statement(u,card,today.plusDays(5),60);
+  String foreign=statement(other,foreignCard,today.plusDays(2),700);
+  payStatement(u,partial,bank,today,30);payStatement(u,paid,bank,today,100);
+
+  MvcResult result=mvc.perform(get(path(u,"/dashboard/upcoming")).session(u.session())).andExpect(status().isOk()).andReturn();
+  java.util.List<java.util.Map<String,Object>> obligations=com.jayway.jsonpath.JsonPath.read(result.getResponse().getContentAsString(),"$.obligations");
+  org.junit.jupiter.api.Assertions.assertEquals(4,obligations.size());
+  org.junit.jupiter.api.Assertions.assertEquals(4,obligations.stream().map(o->o.get("id")).distinct().count());
+  org.junit.jupiter.api.Assertions.assertTrue(obligations.stream().noneMatch(o->paid.equals(o.get("id"))||foreign.equals(o.get("id"))));
+  assertStatementObligation(obligations,overdue,"OVERDUE",100.0);
+  assertStatementObligation(obligations,partial,"OVERDUE",70.0);
+  assertStatementObligation(obligations,dueToday,"COMMITMENT",50.0);
+  assertStatementObligation(obligations,future,"COMMITMENT",60.0);
+ }
+
+ @Test void recentTransactionsUseIdAsStableTieBreakerAcrossPages() throws Exception {
+  UserHousehold u=user("dash-recent-tie@example.local"),other=user("dash-recent-tie-foreign@example.local");
+  String a=account(u,"CURRENT","0","BRL"),foreign=account(other,"CURRENT","0","BRL");String date="2026-12-20";
+  java.util.List<String> ids=new java.util.ArrayList<>();
+  for(int i=0;i<4;i++)ids.add(transaction(u,a,"EXPENSE","25","-25",date,null,null));
+  transaction(other,foreign,"EXPENSE","25","-25",date,null,null);
+  jdbc.update("UPDATE financial_transaction SET created_at=? WHERE id IN (?,?,?,?)",java.sql.Timestamp.from(java.time.Instant.parse("2026-01-01T00:00:00Z")),
+   UUID.fromString(ids.get(0)),UUID.fromString(ids.get(1)),UUID.fromString(ids.get(2)),UUID.fromString(ids.get(3)));
+  java.util.List<String> expected=ids.stream().sorted().toList();
+  java.util.List<String> page0=recentIds(u,0),page1=recentIds(u,1),page0Again=recentIds(u,0),page1Again=recentIds(u,1);
+  org.junit.jupiter.api.Assertions.assertEquals(expected.subList(0,2),page0);
+  org.junit.jupiter.api.Assertions.assertEquals(expected.subList(2,4),page1);
+  org.junit.jupiter.api.Assertions.assertEquals(page0,page0Again);
+  org.junit.jupiter.api.Assertions.assertEquals(page1,page1Again);
+  org.junit.jupiter.api.Assertions.assertTrue(java.util.Collections.disjoint(page0,page1));
+ }
+
+ private void assertStatementObligation(java.util.List<java.util.Map<String,Object>> obligations,String id,String state,double amount){
+  java.util.List<java.util.Map<String,Object>> matching=obligations.stream().filter(o->id.equals(o.get("id"))).toList();
+  org.junit.jupiter.api.Assertions.assertEquals(1,matching.size());
+  org.junit.jupiter.api.Assertions.assertEquals("CREDIT_CARD_STATEMENT",matching.get(0).get("kind"));
+  org.junit.jupiter.api.Assertions.assertEquals("COMMITMENT",matching.get(0).get("valueClass"));
+  org.junit.jupiter.api.Assertions.assertEquals(state,matching.get(0).get("state"));
+  org.junit.jupiter.api.Assertions.assertEquals(amount,((Number)matching.get(0).get("amount")).doubleValue());
+ }
+
+ private java.util.List<String> recentIds(UserHousehold u,int page)throws Exception{
+  MvcResult result=mvc.perform(get(path(u,"/dashboard/recent-transactions")).param("type","EXPENSE").param("startDate","2026-12-20").param("endDate","2026-12-20")
+    .param("sort","amount").param("direction","asc").param("page",Integer.toString(page)).param("size","2").session(u.session()))
+    .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(4)).andReturn();
+  return com.jayway.jsonpath.JsonPath.read(result.getResponse().getContentAsString(),"$.items[*].id");
+ }
+
+ private String statement(UserHousehold u,String card,LocalDate due,int balance)throws Exception{
+  LocalDate closing=due.minusDays(1);
+  MvcResult result=mvc.perform(post(path(u,"/card-statements")).session(u.session()).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+    .content("{\"accountId\":\""+card+"\",\"periodStart\":\""+closing.minusDays(29)+"\",\"periodEnd\":\""+closing+"\",\"closingDate\":\""+closing+"\",\"dueDate\":\""+due+"\",\"balance\":"+balance+"}"))
+    .andExpect(status().isOk()).andReturn();
+  return json(result,"$.id");
+ }
+
+ private void payStatement(UserHousehold u,String statement,String bank,LocalDate date,int amount)throws Exception{
+  mvc.perform(post(path(u,"/card-statements/"+statement+"/payments")).session(u.session()).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+    .content("{\"bankAccountId\":\""+bank+"\",\"date\":\""+date+"\",\"amount\":"+amount+"}"))
+    .andExpect(status().isOk());
+ }
+
  @Test void recentTransactionsFilterSortAndPaginateStablyAcrossMonthAndYearBoundaries() throws Exception {
   UserHousehold u=user("dash-recent-sort@example.local"),other=user("dash-recent-sort-foreign@example.local");
   String a=account(u,"CURRENT","0","BRL"),b=account(u,"SAVINGS","0","BRL"),foreign=account(other,"CURRENT","0","BRL");
